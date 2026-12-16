@@ -139,7 +139,9 @@ async def _cmd_chat(args: argparse.Namespace) -> int:
             ok = await run_once(" ".join(args.text))
             return 0 if ok else 1
 
-        _print(BANNER)
+        from arc import banner as _theme
+
+        _theme.print_banner()
         _print("Interactive session. Type /exit to leave, /help for commands.")
         while True:
             try:
@@ -221,7 +223,19 @@ async def _cmd_serve(args: argparse.Namespace) -> int:
         loop="asyncio",
     )
     server = uvicorn.Server(config)
-    _print(f"A.R.C serving on http://{settings.host}:{settings.port}  (docs at /docs)")
+    from arc import __version__ as _version
+    from arc import banner as _theme
+
+    _theme.print_banner(version=_version)
+    _theme.panel(
+        "A.R.C is live",
+        [
+            ("web UI", f"http://{settings.host}:{settings.port}/ui/"),
+            ("API docs", f"http://{settings.host}:{settings.port}/docs"),
+            ("binding", f"{settings.host}:{settings.port}"),
+            ("stop", "Ctrl+C"),
+        ],
+    )
     await server.serve()
     return 0
 
@@ -643,7 +657,10 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if not args.command:
-        _print(BANNER)
+        from arc import __version__ as _version
+        from arc import banner as _theme
+
+        _theme.print_banner(version=_version)
         parser.print_help()
         return 0
 

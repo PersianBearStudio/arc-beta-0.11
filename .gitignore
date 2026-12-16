@@ -40,3 +40,6 @@ Desktop.ini
 learned.txt
 an
 @AutomationLog.txt
+
+# local build output
+/dist/

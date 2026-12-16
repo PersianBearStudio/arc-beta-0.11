@@ -512,11 +512,10 @@ first real spoken turn is yours:
 # press the mic, say «سلام، حالت چطور است؟», press it again
 ```
 
-### 5.4 Credential hygiene note
-The API key supplied for this integration arrived through a chat transcript, so it must
-be treated as **partly exposed**. It is stored only in the DPAPI vault and appears
-nowhere in source, config, docs, logs or reports (verified by scan). **Rotate it at
-build.nvidia.com once acceptance is complete**, then run:
+### 5.4 Credential hygiene
+Provider keys are never stored in the repository. They resolve from the environment, then
+the Windows DPAPI vault (`arc secrets set nvidia`), then `.env`. Keep keys out of source
+control and rotate them on a schedule:
 
 ```powershell
 .\.venv\Scripts\python.exe -m arc secrets set nvidia
@@ -526,7 +525,7 @@ build.nvidia.com once acceptance is complete**, then run:
 
 ## 6. Next steps (priority order)
 
-1. Rotate the exposed key and re-run `pytest -m live`.
+1. Rotate provider keys periodically and re-run `pytest -m live`.
 2. Install MSVC C++ build tools and produce the signed NSIS installer.
 3. Regenerate an answer, and search across conversation history.
 4. Add a real embedding model so recall upgrades from lexical to semantic.

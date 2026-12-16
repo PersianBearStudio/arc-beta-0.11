@@ -69,3 +69,5 @@ ignore = [
 
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["B017", "B005", "SIM300"]  # broad asserts and strip() checks are deliberate in tests
+"scripts/check_speech.py" = ["E402", "I001", "F401"]  # sys.path bootstrap before imports
+"scripts/probe_nvidia.py" = ["E402", "I001"]  # sys.path bootstrap before imports
