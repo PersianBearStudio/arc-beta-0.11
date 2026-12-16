@@ -162,3 +162,119 @@ def test_ui_click_prefers_name_over_coordinates(tmp_path, monkeypatch) -> None:
     assert not result.ok
     assert "no clickable control matched" in (result.error or "")
     assert calls["find"] == 1 and calls["coords"] == 0
+
+
+# ---------------------------------------------------------------------------
+# computer tool routing (input monkeypatched; nothing touches the real desktop)
+# ---------------------------------------------------------------------------
+
+
+def _computer(settings):
+    from arc.tools import build_all_tools
+
+    registry = ToolRegistry(settings=settings, policy=SecurityPolicy(settings))
+    registry.register_all(build_all_tools())
+    return registry
+
+
+def _fake_input(monkeypatch, calls):
+    monkeypatch.setattr(input_mod, "available", lambda: True)
+    monkeypatch.setattr(
+        input_mod, "foreground", lambda hwnd: calls.setdefault("foreground", hwnd) is not None
+    )
+
+    def fake_click(x, y, **kwargs):
+        calls["click"] = (x, y, kwargs)
+        return {"x": x, "y": y}
+
+    def fake_type(text):
+        calls["type"] = text
+        return len(text)
+
+    monkeypatch.setattr(input_mod, "click", fake_click)
+    monkeypatch.setattr(input_mod, "type_text", fake_type)
+    monkeypatch.setattr(input_mod, "press_keys", lambda combo: calls.setdefault("keys", combo) or combo)
+    monkeypatch.setattr(
+        input_mod, "scroll", lambda x, y, **kw: calls.setdefault("scroll", (x, y, kw)) or {"x": x}
+    )
+    monkeypatch.setattr(
+        input_mod, "drag", lambda fx, fy, tx, ty, **kw: calls.setdefault("drag", (fx, fy, tx, ty)) or {}
+    )
+    monkeypatch.setattr(input_mod, "move_to", lambda x, y: calls.setdefault("move", (x, y)))
+
+
+def test_computer_click_raises_window_and_uses_element_centre(tmp_path, monkeypatch) -> None:
+    calls: dict = {}
+    _fake_input(monkeypatch, calls)
+    settings = _settings(data_dir=tmp_path / "data")
+    settings.ensure_dirs()
+    registry = _computer(settings)
+    element = {"rect": [100, 100, 200, 160], "hwnd": 555}
+    result = asyncio.run(
+        registry.invoke(
+            "computer",
+            {"action": "click", "element": element},
+            ctx=_ctx(settings),
+            auto_approve=True,
+        )
+    )
+    assert result.ok, result.error
+    assert calls["click"][0] == 150 and calls["click"][1] == 130
+    assert calls.get("foreground") == 555
+
+
+def test_computer_type_and_key(tmp_path, monkeypatch) -> None:
+    calls: dict = {}
+    _fake_input(monkeypatch, calls)
+    settings = _settings(data_dir=tmp_path / "data")
+    settings.ensure_dirs()
+    registry = _computer(settings)
+    typed = asyncio.run(
+        registry.invoke(
+            "computer",
+            {"action": "type", "text": "hello", "window_handle": 9},
+            ctx=_ctx(settings),
+            auto_approve=True,
+        )
+    )
+    assert typed.ok and calls.get("type") == "hello" and calls.get("foreground") == 9
+    pressed = asyncio.run(
+        registry.invoke(
+            "computer", {"action": "key", "keys": "ctrl+s"}, ctx=_ctx(settings), auto_approve=True
+        )
+    )
+    assert pressed.ok and calls.get("keys") == "ctrl+s"
+
+
+def test_computer_rejects_unknown_action_and_blind_click(tmp_path, monkeypatch) -> None:
+    _fake_input(monkeypatch, {})
+    settings = _settings(data_dir=tmp_path / "data")
+    settings.ensure_dirs()
+    registry = _computer(settings)
+    unknown = asyncio.run(
+        registry.invoke("computer", {"action": "teleport"}, ctx=_ctx(settings), auto_approve=True)
+    )
+    assert not unknown.ok and "unknown action" in (unknown.error or "")
+    blind = asyncio.run(
+        registry.invoke(
+            "computer", {"action": "click", "x": 0, "y": 0}, ctx=_ctx(settings), auto_approve=True
+        )
+    )
+    assert not blind.ok and "(0,0)" in (blind.error or "")
+
+
+def test_computer_drag_needs_destination(tmp_path, monkeypatch) -> None:
+    calls: dict = {}
+    _fake_input(monkeypatch, calls)
+    settings = _settings(data_dir=tmp_path / "data")
+    settings.ensure_dirs()
+    registry = _computer(settings)
+    result = asyncio.run(
+        registry.invoke(
+            "computer",
+            {"action": "drag", "x": 10, "y": 20},
+            ctx=_ctx(settings),
+            auto_approve=True,
+        )
+    )
+    assert not result.ok and "to_x" in (result.error or "")

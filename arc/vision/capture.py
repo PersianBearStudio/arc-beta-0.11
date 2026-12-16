@@ -73,11 +73,16 @@ def _mss():
     return require_module("mss", "screen.capture", "pip install mss")
 
 
+def _mss_class(module: Any) -> Any:
+    """mss renamed its class from ``mss`` to ``MSS``; use whichever exists."""
+    return getattr(module, "MSS", None) or module.mss
+
+
 def list_monitors() -> list[dict[str, int]]:
     """``[{'index': 0, 'left':.., 'top':.., 'width':.., 'height':..}]``; index 0 is the union."""
     mss_module = _mss()
     _ensure_dpi_aware()
-    with mss_module.mss() as sct:
+    with _mss_class(mss_module)() as sct:
         return [
             {
                 "index": index,
@@ -104,7 +109,7 @@ def capture_screen(
     mss_module = _mss()
     _ensure_dpi_aware()
     destination.parent.mkdir(parents=True, exist_ok=True)
-    with mss_module.mss() as sct:
+    with _mss_class(mss_module)() as sct:
         monitors = sct.monitors
         if region is not None:
             left, top, width, height = region

@@ -69,8 +69,10 @@ class ComputerTool(Tool):
         "Perform real mouse/keyboard actions on the desktop. Actions: move, click, "
         "double_click, right_click, type, key, scroll, drag. The visible virtual pointer "
         "flies to the target first. Locate controls with ui_find and pass the returned "
-        "element; use x/y for anything without an accessibility element (canvases, games, "
-        "custom UIs). The user's physical cursor is restored afterwards."
+        "element, or pass x/y for anything without an accessibility element (canvases, "
+        "games, custom UIs). Pass window_handle (or an element with an hwnd) to raise the "
+        "target window first, so the action lands in the right place. The user's physical "
+        "cursor is restored afterwards."
     )
     parameters = object_schema(
         {
@@ -79,6 +81,10 @@ class ComputerTool(Tool):
                 default="click",
             ),
             "element": _ELEMENT_PROP,
+            "window_handle": int_prop(
+                "Bring this window (hwnd from ui_windows / ui_find) to the front before acting.",
+                minimum=1,
+            ),
             "x": int_prop("Screen x of the target.", minimum=0),
             "y": int_prop("Screen y of the target.", minimum=0),
             "text": string_prop("Text to type (action=type)."),
@@ -104,6 +110,7 @@ class ComputerTool(Tool):
         ctx: ToolContext,
         action: str = "click",
         element: dict[str, Any] | None = None,
+        window_handle: int | None = None,
         x: int | None = None,
         y: int | None = None,
         text: str = "",
@@ -124,6 +131,14 @@ class ComputerTool(Tool):
             return ToolResult.failure(f"unknown action {action!r}; expected one of {', '.join(_ACTIONS)}")
         if not input_mod.available():
             return ToolResult.failure("mouse/keyboard control is Windows-only")
+
+        # Raise the intended window first: a real click lands on whatever is on top.
+        target_hwnd = window_handle or (element.get("hwnd") if element else None)
+        if target_hwnd and action != "move":
+            try:
+                await run_blocking(input_mod.foreground, int(target_hwnd))
+            except Exception:  # noqa: BLE001 - focus is best-effort
+                pass
 
         point = _point_from(element, x, y)
         if point == (0, 0) and element is None and action in {

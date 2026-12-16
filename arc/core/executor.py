@@ -10,6 +10,7 @@ mission leaves a truthful record that :meth:`Kernel.resume` can pick up.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
@@ -29,6 +30,96 @@ log = get_logger(__name__)
 
 #: Tool failures that are worth one blind retry (the cause is transient).
 _TRANSIENT_MARKERS = ("timeout", "timed out", "temporarily", "connection", "busy", "locked")
+
+#: A reference to an earlier step's output, e.g. {{0.result.path}}.
+_REFERENCE = re.compile(r"\{\{\s*([^{}]+?)\s*\}\}")
+
+
+class UnresolvedReference(Exception):
+    """A step citation that points at nothing; the step fails with a clear message."""
+
+    def __init__(self, token: str) -> None:
+        super().__init__(token)
+        self.token = token
+
+
+def _normalize_ref(token: str) -> str:
+    """Accept 0.result.path, step0.path, steps[0].result.path and friends."""
+    text = token.strip().replace("[", ".").replace("]", "")
+    text = re.sub(r"^(steps?|tasks?)\.", "", text, flags=re.IGNORECASE)
+    text = re.sub(r"^(steps?|tasks?)(\d+)", r"\2", text, flags=re.IGNORECASE)
+    return text.strip(".")
+
+
+def _lookup(namespaces: dict[int, dict[str, Any]], path: str) -> tuple[bool, Any]:
+    parts = [part for part in _normalize_ref(path).split(".") if part]
+    if not parts:
+        return False, None
+    try:
+        index = int(parts[0])
+    except ValueError:
+        return False, None
+    node: Any = namespaces.get(index)
+    if node is None:
+        return False, None
+    for part in parts[1:]:
+        if isinstance(node, list):
+            if not part.isdigit() or int(part) >= len(node):
+                return False, None
+            node = node[int(part)]
+        elif isinstance(node, dict):
+            if part not in node:
+                return False, None
+            node = node[part]
+        else:
+            return False, None
+    return True, node
+
+
+def _reference_namespace(
+    data: Any, artifacts: list[dict[str, Any]], output: str
+) -> dict[str, Any]:
+    """What a later step may cite about this one."""
+    namespace: dict[str, Any] = dict(data) if isinstance(data, dict) else {}
+    namespace["result"] = dict(data) if isinstance(data, dict) else {}
+    namespace["data"] = data
+    namespace["artifacts"] = list(artifacts or [])
+    namespace["output"] = output
+    if "path" not in namespace and artifacts:
+        first = artifacts[0]
+        if isinstance(first, dict) and first.get("path"):
+            namespace["path"] = first["path"]
+    return namespace
+
+
+def resolve_refs(value: Any, namespaces: dict[int, dict[str, Any]]) -> Any:
+    """Replace ``{{INDEX.field}}`` with a value an earlier step actually produced.
+
+    Examples that now work: ``{{0.result.path}}`` (a screenshot's file), \
+    ``{{1.result.best}}`` (an element from ui_find), ``{{2.artifacts.0.path}}``. The
+    synonyms ``step0`` / ``steps[0]`` are accepted. A token that cannot be resolved
+    raises, so the step fails with an explanation instead of acting on a literal string.
+    """
+    if isinstance(value, str):
+        whole = _REFERENCE.fullmatch(value.strip())
+        if whole is not None:
+            found, resolved = _lookup(namespaces, whole.group(1))
+            if not found:
+                raise UnresolvedReference(value.strip())
+            return resolved
+
+        def replace(match: re.Match[str]) -> str:
+            found, resolved = _lookup(namespaces, match.group(1))
+            if not found:
+                raise UnresolvedReference(match.group(0))
+            return str(resolved)
+
+        return _REFERENCE.sub(replace, value)
+    if isinstance(value, dict):
+        return {key: resolve_refs(item, namespaces) for key, item in value.items()}
+    if isinstance(value, list):
+        return [resolve_refs(item, namespaces) for item in value]
+    return value
 
 
 @dataclass(slots=True)
@@ -150,6 +241,8 @@ class Executor:
         self.max_attempts = max(1, max_attempts)
         self.verify_steps = verify_steps
         self._context_log: list[str] = []
+        #: What each completed step produced, so later steps can cite it ({{N.field}}).
+        self._results: dict[int, dict[str, Any]] = {}
 
     # ------------------------------------------------------------------
 
@@ -280,27 +373,42 @@ class Executor:
         return "ready"
 
     async def _run_step(self, index: int, spec: TaskSpec, task_id: str, goal: str) -> StepOutcome:
-        self._emit_task(task_id, spec, TaskStatus.RUNNING)
+        # Resolve {{N.field}} citations to real values from earlier steps before running.
+        resolved_args: dict[str, Any] = dict(spec.args or {})
+        resolve_error: str | None = None
+        if not spec.is_reasoning:
+            try:
+                resolved_args = resolve_refs(spec.args or {}, self._results)
+            except UnresolvedReference as exc:
+                resolve_error = (
+                    f"the step reference {exc.token} could not be resolved. Cite an earlier "
+                    "step as {{INDEX.field}}, for example {{0.result.path}}."
+                )
+        self._emit_task(task_id, spec, TaskStatus.RUNNING, args=resolved_args)
         self._persist(task_id, {"status": TaskStatus.RUNNING.value})
         started = __import__("time").perf_counter()
         attempt = 0
-        last_error: str | None = None
+        last_error: str | None = resolve_error
         result_text = ""
         artifacts: list[dict[str, Any]] = []
+        data: dict[str, Any] = {}
 
-        while attempt < self.max_attempts:
-            attempt += 1
-            self.budget.iterations += 1
-            if spec.is_reasoning:
-                result_text, last_error = await self._run_reasoning(spec, goal)
-            else:
-                result_text, last_error, artifacts = await self._run_tool(spec, task_id)
-            if last_error is None:
+        if resolve_error is None:
+            while attempt < self.max_attempts:
+                attempt += 1
+                self.budget.iterations += 1
+                if spec.is_reasoning:
+                    result_text, last_error = await self._run_reasoning(spec, goal)
+                else:
+                    result_text, last_error, artifacts, data = await self._run_tool(
+                        spec, task_id, resolved_args
+                    )
+                if last_error is None:
+                    break
+                if attempt < self.max_attempts and self._is_transient(last_error):
+                    log.info("retrying step %s after a transient failure", index)
+                    continue
                 break
-            if attempt < self.max_attempts and self._is_transient(last_error):
-                log.info("retrying step %s after a transient failure", index)
-                continue
-            break
 
         duration_ms = (__import__("time").perf_counter() - started) * 1000
         status = TaskStatus.DONE if last_error is None else TaskStatus.FAILED
@@ -347,9 +455,11 @@ class Executor:
             attempts=attempt,
             evidence=evidence,
             verified=verified,
-            args=redact_obj(spec.args or {}),
+            args=redact_obj(resolved_args),
             description=spec.description,
         )
+        # Remember what this step produced so later steps can cite it.
+        self._results[index] = _reference_namespace(data, artifacts, result_text)
         update: dict[str, Any] = {
             "status": status.value,
             "result": truncate(result_text, 8_000),
@@ -362,30 +472,32 @@ class Executor:
         self._emit_task(
             task_id, spec, status,
             result=outcome.result, error=last_error, duration_ms=duration_ms,
+            args=resolved_args,
         )
         return outcome
 
     async def _run_tool(
-        self, spec: TaskSpec, task_id: str
-    ) -> tuple[str, str | None, list[dict[str, Any]]]:
+        self, spec: TaskSpec, task_id: str, args: dict[str, Any]
+    ) -> tuple[str, str | None, list[dict[str, Any]], dict[str, Any]]:
         self.ctx.task_id = task_id
         self.budget.spend_tool()
         try:
             result: ToolResult = await self.registry.invoke(
-                spec.tool or "", spec.args, ctx=self.ctx
+                spec.tool or "", args, ctx=self.ctx
             )
         except BudgetExhausted:
             raise
         except Exception as exc:  # noqa: BLE001
-            return "", f"{type(exc).__name__}: {exc}", []
+            return "", f"{type(exc).__name__}: {exc}", [], {}
         text = result.for_model()
+        payload = dict(result.data or {})
         if result.ok:
-            return text, None, list(result.artifacts)
-        blocked = result.data.get("blocked")
+            return text, None, list(result.artifacts), payload
+        blocked = payload.get("blocked")
         if blocked:
             # A policy refusal is not a transient error; say so plainly.
-            return text, f"blocked: {result.error}", list(result.artifacts)
-        return text, result.error or "tool failed", list(result.artifacts)
+            return text, f"blocked: {result.error}", list(result.artifacts), payload
+        return text, result.error or "tool failed", list(result.artifacts), payload
 
     async def _run_reasoning(self, spec: TaskSpec, goal: str) -> tuple[str, str | None]:
         if self.llm is None:
@@ -456,6 +568,7 @@ class Executor:
         result: str = "",
         error: str | None = None,
         duration_ms: float = 0.0,
+        args: dict[str, Any] | None = None,
     ) -> None:
         if self.bus is None:
             return
@@ -467,7 +580,7 @@ class Executor:
                     "title": spec.title,
                     "description": spec.description,
                     "tool": spec.tool,
-                    "args": redact_obj(spec.args or {}),
+                    "args": redact_obj(args if args is not None else (spec.args or {})),
                     "acceptance": spec.acceptance,
                     "status": status.value,
                     "result": truncate(result, 1_200),

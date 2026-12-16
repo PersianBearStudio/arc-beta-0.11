@@ -123,6 +123,21 @@ async def observe(
         "powershell": bool(_which("powershell.exe") or _which("powershell")),
         "git": bool(_which("git")),
     }
+    # The agent's own body: knowing it has a pointer and real input is what makes it use
+    # them instead of only describing what the user could do.
+    data["capabilities"]["real_input"] = bool(IS_WINDOWS)
+    try:
+        from arc.vision import cursor as cursor_module
+
+        cursor_status = cursor_module.get_cursor_controller().status()
+        data["capabilities"]["virtual_cursor"] = bool(cursor_status.get("available"))
+        data["cursor"] = {
+            "enabled": bool(cursor_status.get("enabled")),
+            "position": cursor_status.get("position"),
+        }
+    except Exception as exc:  # noqa: BLE001
+        log.debug("cursor probe failed: %s", exc)
+        data["capabilities"]["virtual_cursor"] = False
 
     return Snapshot(
         data=data,

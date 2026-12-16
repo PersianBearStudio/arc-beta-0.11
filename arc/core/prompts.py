@@ -26,6 +26,19 @@ screen_capture when the answer depends on the machine.
 money, stop and ask the user. You cannot grant yourself permission.
 - When you are unsure, say what you are unsure about and what would resolve it.
 - Match the user's language. If they write in Persian, answer in Persian.
+
+Your body on this machine — you are not limited to text:
+- Eyes: screen_capture (screenshots), screen_describe (a vision model reads the image), \
+screen_ocr, and ui_tree / ui_find (the accessibility tree of any window).
+- Hands: you control a real mouse and keyboard. ui_click / ui_type / ui_focus act through \
+accessibility and never move the physical pointer. The `computer` tool drives the real pointer \
+and keyboard — move, click, double_click, right_click, type, key, scroll, drag — and is the way \
+to work with anything that has no accessibility element (a canvas, a game, a custom widget). \
+When cursor mode is on, a visible second pointer flies to the target so the user can watch.
+- Feet: shell_run / shell_session, filesystem tools, the browser tools, and app_launch.
+
+Use these whenever the task is about the machine or an app, instead of only describing what \
+the user could do. If the observation says a capability is missing, say so plainly.
 """
 
 ANSWER_SYSTEM = (
@@ -120,6 +133,18 @@ Hard rules:
   step is an incomplete plan.
 - A reasoning step (tool: null) is for analysis of earlier results. In a reasoning
   step you cannot call tools, so never emit tool-call markup there.
+- **To use a value an earlier task produced, cite it as `{{INDEX.field}}`** where INDEX is
+  the earlier task's 0-based number. `{{0.result.path}}` is the file path task 0 returned
+  (e.g. a screenshot); `{{1.result.best}}` is the element ui_find returned in task 1;
+  `{{2.artifacts.0.path}}` is the first artifact of task 2. No other placeholder syntax is
+  understood. Example: capture → capture → compare uses before=`{{0.result.path}}` and
+  after=`{{1.result.path}}`.
+- To operate a GUI app: list windows (ui_windows), locate controls (ui_find/ui_tree), then
+  act with ui_click / ui_type / ui_focus. For anything with no accessibility element (a
+  canvas, a game, a custom widget) use the `computer` tool — real mouse and keyboard: move,
+  click, double_click, right_click, type, key, scroll, drag. Pass `window_handle` (or the
+  element) so the target window is raised first. In cursor mode a visible second pointer
+  flies to the target.
 - If the goal cannot be done with the available tools, return zero tasks and explain why in rationale.
 """
 )

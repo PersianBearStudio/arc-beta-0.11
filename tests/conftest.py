@@ -8,7 +8,6 @@ model provider â€” is substituted.
 
 from __future__ import annotations
 
-import asyncio
 import sys
 from collections.abc import Iterator
 from pathlib import Path
@@ -47,11 +46,13 @@ def memory(settings: Settings):
         service.store.close()
 
 
-@pytest.fixture
-def event_loop_policy():
-    if sys.platform == "win32":
-        return asyncio.WindowsSelectorEventLoopPolicy()
-    return asyncio.get_event_loop_policy()
+@pytest.fixture(autouse=True)
+def _close_open_memory():
+    """Tests build real kernels; close their SQLite stores so nothing leaks between tests."""
+    yield
+    from arc.memory import close_open_services
+
+    close_open_services()
 
 
 @pytest.fixture(scope="session")

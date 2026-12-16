@@ -172,8 +172,11 @@ class PersistentShell:
             return
         try:
             if process.stdin and process.returncode is None:
-                process.stdin.write((MARKER + "\n").encode("ascii"))
-                await process.stdin.drain()
+                try:
+                    process.stdin.write((MARKER + "\n").encode("ascii"))
+                    await process.stdin.drain()
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
                 await asyncio.wait_for(process.wait(), timeout=5)
         except Exception:  # noqa: BLE001
             pass
@@ -183,6 +186,16 @@ class PersistentShell:
                     process.kill()
                 except ProcessLookupError:
                     pass
+            # Reap and close the pipes so no transport outlives this event loop.
+            try:
+                await asyncio.wait_for(process.wait(), timeout=5)
+            except Exception:  # noqa: BLE001
+                pass
+            try:
+                if process.stdin is not None:
+                    process.stdin.close()
+            except Exception:  # noqa: BLE001
+                pass
 
 
 _session: PersistentShell | None = None

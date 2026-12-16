@@ -44,6 +44,7 @@ from arc.memory.store import MemoryStore
 
 __all__ = [
     "open_memory",
+    "close_open_services",
     "Database",
     "MemoryStore",
     "MemoryService",
@@ -85,4 +86,25 @@ def open_memory(settings: Settings | None = None, *, db_path: str | None = None)
     resolved.ensure_dirs()
     store = MemoryStore(db_path or resolved.db_path)
     embeddings = EmbeddingService(settings=resolved)
-    return MemoryService(store, embeddings, resolved)
+    service = MemoryService(store, embeddings, resolved)
+    _OPEN_SERVICES.append(service)
+    return service
+
+
+#: Every service opened in this process, so tests and shutdown can close them. A strong
+#: list on purpose: a weak reference would vanish on GC before we got to close it, which
+#: is exactly the leak (``ResourceWarning: unclosed database``) this exists to prevent.
+_OPEN_SERVICES: list[MemoryService] = []
+
+
+def close_open_services() -> int:
+    """Close every memory store still open in this process. Returns how many closed."""
+    closed = 0
+    for service in list(_OPEN_SERVICES):
+        try:
+            service.store.close()
+            closed += 1
+        except Exception:  # noqa: BLE001 - best effort during teardown
+            pass
+    _OPEN_SERVICES.clear()
+    return closed

@@ -285,13 +285,18 @@ def test_shell_session_keeps_state_between_calls(settings, tmp_path: Path):
     registry, ctx = make_env(settings, cwd=tmp_path)
 
     async def go():
-        first = await registry.invoke(
-            "shell_session", {"command": "$arcprobe = 41 ; $arcprobe + 1", "timeout_s": 30}, ctx=ctx
-        )
-        second = await registry.invoke(
-            "shell_session", {"command": "$arcprobe + 1", "timeout_s": 30}, ctx=ctx
-        )
-        return first, second
+        try:
+            first = await registry.invoke(
+                "shell_session", {"command": "$arcprobe = 41 ; $arcprobe + 1", "timeout_s": 30}, ctx=ctx
+            )
+            second = await registry.invoke(
+                "shell_session", {"command": "$arcprobe + 1", "timeout_s": 30}, ctx=ctx
+            )
+            return first, second
+        finally:
+            from arc.tools.session_shell import close_shell_session
+
+            await close_shell_session()
 
     first, second = asyncio.run(go())
     assert first.ok and "42" in first.data["output"]
@@ -303,12 +308,17 @@ def test_shell_session_reset_clears_state(settings, tmp_path: Path):
     registry, ctx = make_env(settings, cwd=tmp_path)
 
     async def go():
-        await registry.invoke(
-            "shell_session", {"command": "$gone = 'MARKER-ALPHA'", "timeout_s": 30}, ctx=ctx
-        )
-        reset = await registry.invoke("shell_session", {"command": "x", "reset": True}, ctx=ctx)
-        after = await registry.invoke("shell_session", {"command": "$gone", "timeout_s": 30}, ctx=ctx)
-        return reset, after
+        try:
+            await registry.invoke(
+                "shell_session", {"command": "$gone = 'MARKER-ALPHA'", "timeout_s": 30}, ctx=ctx
+            )
+            reset = await registry.invoke("shell_session", {"command": "x", "reset": True}, ctx=ctx)
+            after = await registry.invoke("shell_session", {"command": "$gone", "timeout_s": 30}, ctx=ctx)
+            return reset, after
+        finally:
+            from arc.tools.session_shell import close_shell_session
+
+            await close_shell_session()
 
     reset, after = asyncio.run(go())
     assert reset.ok
@@ -322,9 +332,14 @@ def test_shell_session_honours_the_working_directory(settings, tmp_path: Path):
     registry, ctx = make_env(settings, cwd=workdir)
 
     async def go():
-        return await registry.invoke(
-            "shell_session", {"command": "(Get-Location).Path", "timeout_s": 30}, ctx=ctx
-        )
+        try:
+            return await registry.invoke(
+                "shell_session", {"command": "(Get-Location).Path", "timeout_s": 30}, ctx=ctx
+            )
+        finally:
+            from arc.tools.session_shell import close_shell_session
+
+            await close_shell_session()
 
     result = asyncio.run(go())
     assert result.ok

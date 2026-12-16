@@ -67,7 +67,7 @@ Then open **http://127.0.0.1:8760/ui/** and try:
 - The beta runs on Windows 11 fully. On Linux/macOS the kernel, tools, API and CLI work; Windows-only
   features (UI Automation, virtual cursor, SAPI) report themselves unavailable instead of crashing.
 - No keys are bundled. Add your own with `arc secrets set nvidia` or edit `.env`.
-- 261 offline tests pass; `ruff` is clean.
+- 269 offline tests pass; `ruff` is clean.
 
 ---
 

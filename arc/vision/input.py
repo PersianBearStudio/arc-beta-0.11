@@ -194,6 +194,9 @@ def _win32() -> Any:
     user32.SendInput.restype = wintypes.UINT
     user32.GetCursorPos.argtypes = [ctypes.POINTER(wintypes.POINT)]
     user32.SetCursorPos.argtypes = [ctypes.c_int, ctypes.c_int]
+    user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
+    user32.SetForegroundWindow.argtypes = [wintypes.HWND]
+    user32.SetForegroundWindow.restype = ctypes.c_int
 
     return {
         "ctypes": ctypes,
@@ -272,6 +275,31 @@ def move_to(x: int, y: int) -> None:
     if not IS_WINDOWS:
         return
     _win32()["user32"].SetCursorPos(int(x), int(y))
+
+
+def foreground(hwnd: int) -> bool:
+    """Bring a window to the foreground so real keyboard/mouse input lands in it.
+
+    A real click at a coordinate hits whatever window is on top, so before acting the
+    agent should raise the target. A synthetic ALT tap is the documented way to let a
+    background process take the foreground.
+    """
+    if not IS_WINDOWS or not hwnd:
+        return False
+    w = _win32()
+    user32 = w["user32"]
+    try:
+        user32.ShowWindow(int(hwnd), 9)  # SW_RESTORE
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        _send(w, [_key_input(w, 0x12), _key_input(w, 0x12, keyup=True)])  # ALT tap
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        return bool(user32.SetForegroundWindow(int(hwnd)))
+    except Exception:  # noqa: BLE001
+        return False
 
 
 def click(
@@ -398,6 +426,7 @@ __all__ = [
     "available",
     "cursor_position",
     "move_to",
+    "foreground",
     "click",
     "double_click",
     "scroll",

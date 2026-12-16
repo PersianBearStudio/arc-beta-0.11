@@ -428,6 +428,41 @@ Verified live, end to end: asked to *"open Calculator and work out 5 + 7 by clic
 agent read the UI tree, took each button's AutomationId, glided the virtual pointer to each and
 invoked it — the display ended at **12** and the mission reported **completed**.
 
+### 2.19 Step outputs are referenceable — the fix that makes multi-step work
+
+A mission that took two screenshots and then compared them failed with
+`image not found: …\{{0.result.path}}`. The planner had done the natural thing: cite the
+first step's file. The executor had no notion of citations, so the literal placeholder
+string reached `screen_diff`.
+
+`arc/core/executor.py` now keeps a namespace per completed step and substitutes
+`{{INDEX.field}}` in a task's arguments before it runs:
+
+- `{{0.result.path}}` — a screenshot path task 0 returned; also `{{0.path}}`.
+- `{{1.result.best}}` — the element `ui_find` returned in task 1 (a whole dict).
+- `{{2.artifacts.0.path}}` — the first artifact of task 2.
+- synonyms `step0` / `steps[0]` are accepted; a whole-string citation returns the typed
+  value, an embedded one is stringified.
+
+An unresolvable citation now **fails the step with an explanation** naming the token and
+the `{{INDEX.field}}` syntax, instead of running a tool on a literal string. The planner
+prompt documents the syntax (with the capture→capture→diff example) and states plainly that
+it has a mouse and keyboard: `ui_*` for accessible controls, `computer` for everything else.
+
+The same round closed the test-hygiene debt. The suite now runs with **zero warnings**:
+tests close the persistent PowerShell inside their own loop (the leak that produced
+`unclosed transport` / `loop is closed`), open kernels register with `close_open_services()`
+so SQLite connections are closed (no more `unclosed database`), the deprecated
+`event_loop_policy` fixture is gone, `asyncio_default_fixture_loop_scope` is set, and
+`mss.mss` became `mss.MSS`.
+
+Finally, the agent is told what body it has. `IDENTITY` now lists its eyes (capture, vision,
+accessibility tree), hands (accessibility tools and the real `computer` input), and feet
+(shell, files, browser), and `observe()` reports `real_input`, `virtual_cursor` and the
+cursor's position — so it chooses the mouse instead of only describing it. `computer`
+gained `window_handle`: it raises the target window (restore + ALT-tap + SetForegroundWindow)
+before clicking or typing, so real input lands in the right place.
+
 ---
 
 ## 3. Repository map
@@ -447,7 +482,7 @@ arc/
   server/        FastAPI routes (system, chat, missions, memory, ops, providers, schedules, artifacts, voice) + WS
   doctor.py      honest capability report
   __main__.py    CLI: doctor/serve/chat/memory/models/tools/mission/secrets/nvidia
-tests/           261 offline + 10 live
+tests/           269 offline + 10 live
 desktop/         Tauri 2 shell + React UI (simple surface + optional panels, RTL)
 config/arc.toml  providers, routing, policy, budgets
 scripts/         bootstrap, start-server (detached), stop-server, run-cli, build-ui, probe_nvidia, make_icons
