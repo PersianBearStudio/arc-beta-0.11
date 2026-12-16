@@ -1,0 +1,211 @@
+/** Bilingual copy. Persian is a first-class language here, not a translation afterthought. */
+
+export type Lang = "en" | "fa";
+
+type Dict = Record<string, { en: string; fa: string }>;
+
+const strings: Dict = {
+  "app.tagline": { en: "Autonomous Reasoning Core", fa: "هسته استدلال خودمختار" },
+
+  "nav.overview": { en: "Overview", fa: "نمای کلی" },
+  "nav.command": { en: "Command Center", fa: "مرکز فرماندهی" },
+  "nav.chat": { en: "Conversation", fa: "گفتگو" },
+  "nav.voice": { en: "Voice", fa: "صدا" },
+  "nav.missions": { en: "Missions", fa: "مأموریت‌ها" },
+  "nav.plan": { en: "Planning", fa: "برنامه‌ریزی" },
+  "nav.tools": { en: "Tools", fa: "ابزارها" },
+  "nav.memory": { en: "Memory", fa: "حافظه" },
+  "nav.intelligence": { en: "Intelligence", fa: "هوش" },
+  "nav.assist": { en: "Agent", fa: "عامل" },
+  "nav.models": { en: "Models", fa: "مدل‌ها" },
+  "nav.control": { en: "Control", fa: "کنترل" },
+  "nav.security": { en: "Security", fa: "امنیت" },
+  "nav.projects": { en: "Projects", fa: "پروژه‌ها" },
+  "nav.reports": { en: "Reports", fa: "گزارش‌ها" },
+  "nav.settings": { en: "Settings", fa: "تنظیمات" },
+
+  "action.send": { en: "Send", fa: "ارسال" },
+  "action.stop": { en: "Stop", fa: "توقف" },
+  "action.refresh": { en: "Refresh", fa: "بازخوانی" },
+  "action.approve": { en: "Approve", fa: "تأیید" },
+  "action.deny": { en: "Deny", fa: "رد" },
+  "action.cancel": { en: "Cancel", fa: "انصراف" },
+  "action.resume": { en: "Resume", fa: "ادامه" },
+  "action.delete": { en: "Delete", fa: "حذف" },
+  "action.save": { en: "Save", fa: "ذخیره" },
+  "action.run": { en: "Run", fa: "اجرا" },
+  "action.dryrun": { en: "Dry run", fa: "اجرای آزمایشی" },
+  "action.probe": { en: "Probe connection", fa: "بررسی اتصال" },
+  "action.add": { en: "Add", fa: "افزودن" },
+  "action.search": { en: "Search", fa: "جست‌وجو" },
+
+  "state.idle": { en: "idle", fa: "آماده" },
+  "state.listening": { en: "listening", fa: "در حال شنیدن" },
+  "state.thinking": { en: "thinking", fa: "در حال اندیشیدن" },
+  "state.transcribing": { en: "transcribing", fa: "در حال تبدیل" },
+  "state.speaking": { en: "speaking", fa: "در حال گفتن" },
+  "state.working": { en: "working", fa: "در حال اجرا" },
+
+  "chat.placeholder": { en: "Tell A.R.C what you need…  (Enter to send, Shift+Enter for a new line)", fa: "به A.R.C بگویید چه می‌خواهید…  (Enter برای ارسال، Shift+Enter برای خط جدید)" },
+  "chat.empty": { en: "No messages yet. Ask a question or give a mission.", fa: "هنوز پیامی نیست. یک پرسش بپرسید یا مأموریتی بدهید." },
+  "chat.new": { en: "New session", fa: "گفتگوی جدید" },
+  "chat.sessions": { en: "Sessions", fa: "گفتگوها" },
+
+  "mission.none": { en: "No mission selected", fa: "مأموریتی انتخاب نشده" },
+  "mission.steps": { en: "steps", fa: "مرحله" },
+  "mission.verdict": { en: "verdict", fa: "داوری" },
+  "mission.rationale": { en: "Rationale", fa: "دلیل برنامه" },
+  "mission.criteria": { en: "Success criteria", fa: "معیار موفقیت" },
+  "mission.progress": { en: "Progress", fa: "پیشرفت" },
+
+  "tool.risk": { en: "risk", fa: "ریسک" },
+  "tool.available": { en: "available", fa: "در دسترس" },
+  "tool.blocked": { en: "blocked by policy", fa: "مسدود با سیاست" },
+  "tool.args": { en: "Arguments (JSON)", fa: "آرگومان‌ها (JSON)" },
+
+  "memory.add": { en: "Store a memory", fa: "ثبت یک حافظه" },
+  "memory.search": { en: "Search memory", fa: "جست‌وجو در حافظه" },
+  "memory.empty": { en: "Nothing stored yet.", fa: "هنوز چیزی ذخیره نشده." },
+  "memory.salience": { en: "salience", fa: "اهمیت" },
+
+  "security.pending": { en: "Pending approvals", fa: "تأییدهای در انتظار" },
+  "security.none": { en: "Nothing is waiting for you.", fa: "چیزی در انتظار شما نیست." },
+  "security.invariants": { en: "Immutable invariants", fa: "قواعد تغییرناپذیر" },
+
+  "conn.open": { en: "kernel online", fa: "هسته متصل" },
+  "conn.connecting": { en: "connecting…", fa: "در حال اتصال…" },
+  "conn.closed": { en: "kernel offline", fa: "هسته قطع است" },
+
+  "common.none": { en: "none", fa: "هیچ" },
+  "common.loading": { en: "loading…", fa: "در حال بارگذاری…" },
+  "common.never": { en: "never", fa: "هرگز" },
+
+  "simple.greeting": { en: "What should I do?", fa: "چه کاری برایتان انجام بدهم؟" },
+  "simple.placeholder": { en: "Type, or press the mic…", fa: "بنویسید یا میکروفون را بزنید…" },
+  "simple.listening": { en: "listening…", fa: "در حال شنیدن…" },
+  "simple.requesting": { en: "asking for microphone…", fa: "در حال دسترسی به میکروفون…" },
+  "simple.thinking": { en: "thinking…", fa: "در حال فکر کردن…" },
+  "simple.transcribing": { en: "turning your voice into text…", fa: "در حال تبدیل صدا به متن…" },
+  "simple.speaking": { en: "speaking…", fa: "در حال گفتن…" },
+  "simple.mic": { en: "Talk to A.R.C", fa: "با A.R.C حرف بزن" },
+  "simple.stop": { en: "Stop and send", fa: "تمام شد، بفرست" },
+  "simple.speakOn": { en: "Replies are spoken", fa: "پاسخ‌ها خوانده می‌شوند" },
+  "simple.speakOff": { en: "Replies are silent", fa: "پاسخ‌ها بی‌صدا هستند" },
+  "simple.advanced": { en: "Advanced panel", fa: "پنل پیشرفته" },
+  "simple.sttReady": { en: "voice input ready", fa: "ورودی صدا آماده است" },
+  "simple.sttMissing": { en: "voice input unavailable", fa: "ورودی صدا در دسترس نیست" },
+  "simple.back": { en: "simple view", fa: "نمای ساده" },
+
+  "home.ask": { en: "What should I get done?", fa: "چه کاری برایتان انجام بدهم؟" },
+  "home.placeholder": { en: "Message A.R.C — or press the mic", fa: "به A.R.C بنویسید — یا میکروفون را بزنید" },
+  "home.settings": { en: "Settings", fa: "تنظیمات" },
+  "home.language": { en: "Language", fa: "زبان" },
+  "home.spokenReplies": { en: "Speak replies aloud", fa: "پاسخ‌ها با صدا خوانده شوند" },
+  "home.voiceInput": { en: "Voice input", fa: "ورودی صدا" },
+  "home.ready": { en: "ready", fa: "آماده" },
+  "home.unavailable": { en: "unavailable", fa: "در دسترس نیست" },
+  "home.model": { en: "Brain", fa: "مغز" },
+  "home.newConversation": { en: "Start a new conversation", fa: "گفتگوی تازه" },
+  "home.privacyNote": {
+    en: "Everything runs on this computer. Screenshots only leave it if you allow cloud vision.",
+    fa: "همه‌چیز روی همین کامپیوتر اجرا می‌شود. تصویر صفحه فقط با اجازه‌ی شما از دستگاه خارج می‌شود.",
+  },
+  "home.needsPermission": { en: "Needs your permission", fa: "به اجازه‌ی شما نیاز دارد" },
+  "home.local": { en: "runs on this machine", fa: "روی همین دستگاه اجرا می‌شود" },
+  "home.history": { en: "Conversations", fa: "گفتگوها" },
+  "home.newChat": { en: "New", fa: "تازه" },
+  "home.noChats": { en: "No conversations yet", fa: "هنوز گفتگویی نیست" },
+  "home.untitled": { en: "Untitled", fa: "بدون عنوان" },
+  "home.rename": { en: "Rename conversation", fa: "تغییر نام گفتگو" },
+  "home.deleteConfirm": { en: "Delete this conversation?", fa: "این گفتگو حذف شود؟" },
+  "home.copy": { en: "Copy", fa: "کپی" },
+  "home.copied": { en: "Copied", fa: "کپی شد" },
+  "home.showReasoning": { en: "Show model reasoning", fa: "نمایش استدلال مدل" },
+  "home.vision": { en: "Let me see the screen (cloud)", fa: "اجازه دیدن صفحه (ابری)" },
+  "home.visionNote": {
+    en: "Off by default. When on, screenshots may be sent to the model provider so it can read your screen.",
+    fa: "به‌صورت پیش‌فرض خاموش است. با روشن‌کردن، تصویر صفحه ممکن است برای خواندن به ارائه‌دهنده مدل فرستاده شود.",
+  },
+  "home.cursorMode": { en: "Virtual pointer (computer use)", fa: "نشانگر مجازی (کار با دسکتاپ)" },
+  "home.cursorNote": {
+    en: "A second pointer works alongside your mouse. It clicks through accessibility, so your real cursor is never moved.",
+    fa: "یک نشانگر دوم کنار موس شما کار می‌کند. از طریق دسترس‌پذیری کلیک می‌کند، پس موس واقعی شما جابه‌جا نمی‌شود.",
+  },
+  "cursor.toggle": { en: "Toggle virtual pointer", fa: "روشن/خاموش کردن نشانگر مجازی" },
+  "cursor.on": { en: "Cursor mode is on", fa: "حالت نشانگر فعال شد" },
+  "cursor.off": { en: "Cursor mode is off", fa: "حالت نشانگر خاموش شد" },
+  "cursor.unavailable": { en: "The virtual pointer is unavailable", fa: "نشانگر مجازی در دسترس نیست" },
+
+  "trace.working": { en: "working", fa: "در حال کار" },
+  "trace.done": { en: "done", fa: "انجام شد" },
+  "trace.answered": { en: "answered", fa: "پاسخ داده شد" },
+  "trace.steps": { en: "steps", fa: "مرحله" },
+  "trace.running": { en: "running…", fa: "در حال اجرا…" },
+  "trace.tokens": { en: "tokens", fa: "توکن" },
+  "trace.reasoning": { en: "Model reasoning", fa: "استدلال مدل" },
+  "trace.plan": { en: "Plan", fa: "برنامه" },
+  "trace.verdict": { en: "Verification", fa: "بررسی نتیجه" },
+  "trace.artifacts": { en: "Produced", fa: "خروجی‌ها" },
+
+  "home.micError": {
+    en: "I could not reach the microphone. Allow it in Windows → Settings → Privacy → Microphone. You can type instead.",
+    fa: "به میکروفون دسترسی نداشتم. در ویندوز → تنظیمات → حریم خصوصی → میکروفون اجازه بدهید. می‌توانید تایپ کنید.",
+  },
+
+  "cmd.palette": { en: "command palette", fa: "پالت فرمان" },
+  "cmd.placeholder": { en: "Type a command or a conversation…", fa: "یک فرمان یا گفتگو بنویسید…" },
+  "cmd.new": { en: "New conversation", fa: "گفتگوی تازه" },
+  "cmd.history": { en: "Conversations", fa: "گفتگوها" },
+  "cmd.reasoningToggle": { en: "Show or hide model reasoning", fa: "نمایش/پنهان‌کردن استدلال مدل" },
+  "cmd.reasoningOn": { en: "Show model reasoning", fa: "نمایش استدلال مدل" },
+  "cmd.reasoningOff": { en: "Hide model reasoning", fa: "پنهان‌کردن استدلال مدل" },
+  "cmd.speakOn": { en: "Speak replies aloud", fa: "خواندن پاسخ‌ها با صدا" },
+  "cmd.speakOff": { en: "Silence spoken replies", fa: "بی‌صدا کردن پاسخ‌ها" },
+  "cmd.vision": { en: "Let the agent see the screen", fa: "اجازه دیدن صفحه به عامل" },
+  "cmd.shortcuts": { en: "Keyboard shortcuts", fa: "میان‌برهای صفحه‌کلید" },
+  "cmd.stop": { en: "Stop the current turn", fa: "توقف نوبت جاری" },
+  "cmd.copyLast": { en: "Copy the last answer", fa: "کپی آخرین پاسخ" },
+  "cmd.send": { en: "send message", fa: "ارسال پیام" },
+  "cmd.newline": { en: "new line", fa: "خط جدید" },
+  "cmd.group.session": { en: "session", fa: "نشست" },
+  "cmd.group.view": { en: "view", fa: "نما" },
+  "cmd.group.action": { en: "action", fa: "کار" },
+  "cmd.group.chats": { en: "conversations", fa: "گفتگوها" },
+
+  "offline.connecting": { en: "connecting to the local kernel…", fa: "در حال اتصال به هسته محلی…" },
+  "offline.down": {
+    en: "the kernel is not reachable — retrying. Start it with scripts\\start-server.ps1",
+    fa: "به هسته دسترسی نیست — در حال تلاش مجدد. با scripts\\start-server.ps1 بالا بیاورید",
+  },
+
+  "board.title": { en: "Scheduled work & notifications", fa: "کارهای زمان‌بندی‌شده و اعلان‌ها" },
+  "board.schedules": { en: "Scheduled", fa: "زمان‌بندی‌شده" },
+  "board.notifications": { en: "Notifications", fa: "اعلان‌ها" },
+  "board.promptPlaceholder": { en: "What should I do?", fa: "چه کاری انجام بدهم؟" },
+  "board.whenPlaceholder": { en: "when? e.g. every 30m", fa: "چه وقت؟ مثلاً هر ۳۰ دقیقه" },
+  "board.whenHint": { en: "every 30m · daily 09:00 · in 15m · watch C:\\path", fa: "هر ۳۰ دقیقه · روزانه ۰۹:۰۰ · بعد از ۱۵ دقیقه · watch C:\\path" },
+  "board.add": { en: "Add", fa: "افزودن" },
+  "board.noSchedules": { en: "Nothing scheduled. Ask me in chat, or add one above.", fa: "چیزی زمان‌بندی نشده. در چت بپرسید یا از بالا اضافه کنید." },
+  "board.neverRun": { en: "never run", fa: "هنوز اجرا نشده" },
+  "board.last": { en: "last", fa: "آخرین" },
+  "board.next": { en: "next", fa: "بعدی" },
+  "board.runNow": { en: "Run", fa: "اجرا" },
+  "board.pause": { en: "Pause", fa: "توقف" },
+  "board.resume": { en: "Resume", fa: "ادامه" },
+  "board.markAllRead": { en: "mark all read", fa: "همه خوانده شد" },
+  "board.noNotifications": { en: "Nothing to report.", fa: "چیزی برای گزارش نیست." },
+  "board.open": { en: "Open", fa: "باز کردن" },
+  "cmd.board": { en: "Scheduled work & notifications", fa: "کارهای زمان‌بندی‌شده و اعلان‌ها" },
+
+  "attach.add": { en: "Attach files (or drop them here)", fa: "پیوست فایل (یا اینجا رها کنید)" },
+};
+
+export function makeT(lang: Lang) {
+  return (key: string): string => {
+    const entry = strings[key];
+    if (!entry) return key;
+    return entry[lang];
+  };
+}
+
+export type T = ReturnType<typeof makeT>;

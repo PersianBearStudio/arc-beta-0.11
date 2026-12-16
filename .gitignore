@@ -1,0 +1,42 @@
+# --- Python ---
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# --- Node / Tauri ---
+node_modules/
+desktop/dist/
+desktop/src-tauri/target/
+desktop/src-tauri/gen/
+*.tsbuildinfo
+
+# --- A.R.C runtime ---
+data/
+logs/
+*.db
+*.db-wal
+*.db-shm
+.env
+.env.local
+config/arc.local.toml
+.arc-state/
+
+# --- Visual / OS ---
+.vscode/
+.idea/
+Thumbs.db
+Desktop.ini
+*.log
+
+# stray artifacts written by missions/tests into the repo root
+learned.txt
+an
+@AutomationLog.txt

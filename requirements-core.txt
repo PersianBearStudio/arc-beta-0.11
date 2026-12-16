@@ -1,0 +1,38 @@
+# A.R.C core runtime dependencies
+# Verified against Python 3.14 on Windows 11
+
+# --- HTTP API + realtime server ---
+fastapi>=0.115
+uvicorn[standard]>=0.32
+websockets>=13.0
+python-multipart>=0.0.12
+
+# --- Config / validation / logging ---
+pydantic>=2.9
+pydantic-settings>=2.6
+python-dotenv>=1.0.1
+rich>=13.9
+
+# --- LLM transport ---
+httpx>=0.27
+
+# --- System introspection ---
+psutil>=6.1
+
+# --- Vision: screen capture ---
+mss>=10.0
+Pillow>=11.0
+
+# --- Windows UI Automation (structural element access) ---
+uiautomation>=2.0.20
+comtypes>=1.4.10
+
+# --- Clipboard ---
+pyperclip>=1.9
+
+# --- Audio ---
+sounddevice>=0.5.1
+numpy>=2.1
+
+# --- Local TTS (Windows SAPI5) ---
+pyttsx3>=2.98

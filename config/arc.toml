@@ -1,0 +1,244 @@
+# =============================================================================
+# A.R.C â€” committed default configuration
+#
+# Machine-local overrides go in `config/arc.local.toml` (git-ignored).
+# Environment variables (ARC_*) beat both. See `.env.example`.
+#
+# This file ships a working single-endpoint setup aimed at a local runtime.
+# Nothing here is mandatory and nothing is vendor-locked: swap the block below
+# for any OpenAI-compatible endpoint and A.R.C follows.
+# =============================================================================
+
+app_name = "A.R.C"
+app_tagline = "Autonomous Reasoning Core"
+host = "127.0.0.1"
+port = 8760
+log_level = "INFO"
+default_role = "reasoning"
+
+# -----------------------------------------------------------------------------
+# Providers. `id/model` is the addressing form used everywhere else.
+# -----------------------------------------------------------------------------
+[[providers]]
+id = "local"
+label = "Local runtime"
+kind = "openai"
+base_url = "http://127.0.0.1:11434/v1"
+api_key = "ollama"
+api_key_env = "ARC_LOCAL_API_KEY"
+timeout_s = 300.0
+max_retries = 2
+embed_model = "nomic-embed-text"
+
+  [[providers.models]]
+  id = "qwen3:14b"
+  label = "Qwen3 14B"
+  roles = ["reasoning", "coding", "fast"]
+  context_window = 40960
+  max_output_tokens = 8192
+  supports_tools = true
+  supports_streaming = true
+  quality = 70
+
+  [[providers.models]]
+  id = "qwen3:8b"
+  label = "Qwen3 8B"
+  roles = ["fast", "coding"]
+  context_window = 40960
+  max_output_tokens = 4096
+  supports_tools = true
+  quality = 55
+
+# -----------------------------------------------------------------------------
+# NVIDIA NIM â€” the primary reasoning / vision / tool-calling brain.
+#
+# The key is NEVER stored here. It is read from NVIDIA_API_KEY in the environment,
+# or from local secret storage (`arc secrets set nvidia`, Windows DPAPI).
+# -----------------------------------------------------------------------------
+[[providers]]
+id = "nvidia"
+label = "NVIDIA Nemotron"
+kind = "nvidia"
+base_url = "https://integrate.api.nvidia.com/v1"
+api_key = ""
+api_key_env = "NVIDIA_API_KEY"
+timeout_s = 300.0
+max_retries = 2
+# Applied to every model below unless the model overrides it.
+reasoning_effort = "high"
+
+  [[providers.models]]
+  id = "nvidia/nemotron-3.5-super-vl-120b-a12b"
+  label = "Nemotron 3.5 Super VL 120B (A12B)"
+  roles = ["reasoning", "coding", "fast", "vision"]
+  context_window = 131072
+  max_output_tokens = 16384
+  supports_tools = true
+  supports_vision = true
+  supports_streaming = true
+  supports_reasoning = true
+  reasoning_effort = "high"
+  quality = 95
+
+  # ---- Primary brain (non-Nemotron): Qwen4 answers directly and is fast. ----
+  [[providers.models]]
+  id = "qwen/qwen4-35b-a3b"
+  label = "Qwen4 35B A3B"
+  roles = ["reasoning", "coding", "fast"]
+  context_window = 131072
+  max_output_tokens = 16384
+  supports_tools = true
+  supports_streaming = true
+  # Qwen4 responds best without an explicit reasoning-effort hint; sending one only
+  # adds a rejected round-trip. It is also the fastest tool-caller measured here.
+  reasoning_effort = "none"
+  quality = 92
+
+  # ---- Heavy reasoning fallback (Nemotron) ----
+  [[providers.models]]
+  id = "nvidia/nemotron-3-ultra-550b-a55b"
+  label = "Nemotron 3 Ultra 550B (A55B)"
+  roles = ["reasoning", "coding"]
+  context_window = 131072
+  max_output_tokens = 16384
+  supports_tools = true
+  supports_streaming = true
+  supports_reasoning = true
+  reasoning_effort = "high"
+  quality = 98
+
+  # ---- Fast fallback for cheap steps ----
+  [[providers.models]]
+  id = "nvidia/nemotron-3.5-lightning-30b-a3b"
+  label = "Nemotron 3.5 Lightning 30B (A3B)"
+  roles = ["fast", "coding"]
+  context_window = 131072
+  max_output_tokens = 8192
+  supports_tools = true
+  supports_streaming = true
+  quality = 74
+
+  # ---- Vision fallback (omni) ----
+  [[providers.models]]
+  id = "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning"
+  label = "Nemotron 3 Nano Omni 30B (A3B)"
+  roles = ["vision", "fast", "reasoning"]
+  context_window = 131072
+  max_output_tokens = 8192
+  supports_tools = true
+  supports_vision = true
+  supports_streaming = true
+  quality = 76
+
+# Added but disabled: enable and set a key to use a hosted endpoint as a fallback.
+[[providers]]
+id = "hosted"
+label = "Hosted (OpenAI-compatible)"
+kind = "openai"
+base_url = "https://openrouter.ai/api/v1"
+api_key = ""
+api_key_env = "ARC_HOSTED_API_KEY"
+enabled = false
+
+  [[providers.models]]
+  id = "google/gemini-2.5-flash"
+  label = "Gemini 2.5 Flash"
+  roles = ["vision", "fast", "reasoning"]
+  context_window = 1048576
+  max_output_tokens = 8192
+  supports_tools = true
+  supports_vision = true
+  quality = 80
+
+  [[providers.models]]
+  id = "deepseek/deepseek-chat"
+  label = "DeepSeek Chat"
+  roles = ["coding", "reasoning"]
+  context_window = 131072
+  max_output_tokens = 8192
+  supports_tools = true
+  quality = 75
+
+# -----------------------------------------------------------------------------
+# Routing. Leave empty to auto-derive from model `roles` (ordered by quality).
+# First entry wins; the rest are the fallback chain.
+#
+# Qwen4 leads every text role: measured fastest tool-caller with top quality among
+# the non-Nemotron models on this endpoint (~4-7 s for a real planning step). The
+# Nemotron models sit behind it as fallbacks. Vision stays on Nemotron because the
+# only working vision models on this account are the Nemotron VL variants.
+# -----------------------------------------------------------------------------
+[routing]
+reasoning = ["nvidia/qwen/qwen4-35b-a3b", "nvidia/nvidia/nemotron-3-ultra-550b-a55b", "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b", "local/qwen3:14b"]
+coding    = ["nvidia/qwen/qwen4-35b-a3b", "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b", "local/qwen3:14b", "local/qwen3:8b"]
+fast      = ["nvidia/qwen/qwen4-35b-a3b", "nvidia/nvidia/nemotron-3.5-lightning-30b-a3b", "local/qwen3:8b"]
+vision    = ["nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b", "nvidia/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning"]
+
+# -----------------------------------------------------------------------------
+# Security. Read-only for the agent â€” it can never widen these at runtime.
+# -----------------------------------------------------------------------------
+[security]
+require_approval = true
+# Risk at or above this level needs a human. LOW/MEDIUM run autonomously;
+# CRITICAL is always gated regardless of this value.
+approval_threshold = "high"
+approval_timeout_s = 300.0
+autonomous_mode = false
+allow_shell = true
+allow_browser = true
+allow_network = true
+allow_registry = false
+allow_system_settings = false
+allow_package_install = false
+allow_self_modification = false
+sandbox_roots = []
+max_write_bytes = 8388608
+max_delete_items = 200
+
+# -----------------------------------------------------------------------------
+# Voice
+# -----------------------------------------------------------------------------
+[voice]
+enabled = false
+wake_word = "arc"
+wake_word_enabled = true
+continuous = false
+stt_engine = "auto"
+tts_engine = "auto"
+language = "fa-IR"
+tts_rate = 175
+barge_in = true
+
+# -----------------------------------------------------------------------------
+# Virtual cursor (Codex-style background computer use)
+# A separate click-through pointer works alongside the real mouse. Structural
+# actions go through UI Automation, so the physical cursor is not moved.
+# -----------------------------------------------------------------------------
+[cursor]
+enabled = false
+color = ""
+glide_ms = 520
+
+# -----------------------------------------------------------------------------
+# Loop budgets â€” the guards that stop a mission running away
+# -----------------------------------------------------------------------------
+[loop]
+max_iterations = 12
+max_tool_calls = 60
+max_wall_clock_s = 1800.0
+max_cost_usd = 1.0
+max_replans = 3
+max_plan_tasks = 24
+tool_retry = 1
+step_verify = true
+
+# -----------------------------------------------------------------------------
+# Memory
+# -----------------------------------------------------------------------------
+[memory]
+recall_k = 8
+embedding_enabled = true
+recency_half_life_days = 30.0
+auto_summarize = true
+history_turns = 12
+

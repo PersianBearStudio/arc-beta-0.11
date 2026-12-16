@@ -1,0 +1,14 @@
+# A.R.C optional / capability-expanding dependencies.
+# The kernel degrades gracefully when any of these are absent.
+
+# Browser automation (Part II - browser control tool)
+playwright>=1.48
+
+# Local speech-to-text (offline). Large; skip if you use a cloud STT provider.
+faster-whisper>=1.0.3
+
+# Local OCR engine. Also needs the Tesseract binary on PATH (or Windows OCR is used).
+# pytesseract>=0.3.13
+
+# WinRT projections: Windows OCR + Windows Media speech. Best-effort.
+# winsdk>=1.0.0b10

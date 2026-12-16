@@ -1,0 +1,533 @@
+# PROJECT STATUS
+
+> The single source of truth for what A.R.C does **on this machine today**.
+> Rule enforced throughout: nothing is listed as working unless a test, a doctor
+> probe, or a real end-to-end run demonstrated it. Gaps are named, not hidden.
+
+- **Version:** 0.1.0
+- **Target:** Windows 11
+- **Verified on:** Windows 11 Pro 22621 · Python 3.14.6 · Node 24.16 · Chromium 152 (WebView2 151)
+- **Primary brain:** `qwen/qwen4-35b-a3b` via NVIDIA NIM (every text role)
+- **Vision:** `nvidia/nemotron-3.5-super-vl-120b-a12b` (only working vision model on this account)
+- **Interface:** one conversation (talk or type), no panels; full history and traces
+- **Suite:** offline (hermetic) + 10 live wire tests
+- **Last verified:** session 4 (proactivity, attachments, coding loop)
+
+---
+
+## 1. Verification snapshot
+
+### 1.1 NVIDIA Nemotron — live, against the real endpoint
+
+| Test | Result | Evidence |
+| --- | --- | --- |
+| Connectivity + model listing | ✅ | `test_nvidia_live.py::test_01` — 34 models, exact ID present, ~1.9 s |
+| Persian conversation | ✅ | `test_02` — answered «تهران» with reasoning channel separated |
+| Streaming (SSE) | ✅ | `test_03` — incremental chunks, first token before completion, usage in final frame |
+| Vision | ✅ | `test_04` — read a dialog: title, warning count, both button labels |
+| Function calling | ✅ | `test_05` — emitted `fs_list{"path": "...Windows"}` |
+| Full kernel mission | ✅ | `test_06` — planned, wrote a file, read it back, verified, reported |
+| Tool result fed back → next decision | ✅ | `test_06` — dependent steps: `fs_write` then `fs_read` |
+| API error handling | ✅ | `test_08` — invalid key fails in <15 s with `ProviderAuthError`, no retry storm |
+| No key in logs/reports/API | ✅ | `test_09` — scanned logs, mission report, secrets endpoint |
+| Kernel + memory integration | ✅ | `test_06/10` — mission, tasks, tool audit and experience all persisted |
+| Screen observation + privacy gate | ✅ | `test_11` — refused by default, analysed after explicit consent |
+| Stop / resume | ✅ | `test_12` — resumed a pending task to completion |
+
+Manual end-to-end run (Persian, through the real CLI):
+
+```
+arc chat "یک فایل به نام گزارش.txt در پوشه جاری بساز که محتوایش دقیقا این باشد: سلام از نمترون"
+  · observe · understand · plan · execute
+  ⚙ fs_write {...\data\mission-test\گزارش.txt, "سلام از نمترون"}
+  ⚙ fs_read  {...\data\mission-test\گزارش.txt}
+  · verify · learn
+  status completed · verdict satisfied · 33.8s
+```
+
+### 1.2 Everything else
+
+| Subsystem | State | Evidence |
+| --- | --- | --- |
+| Config merge (5 sources) + role routing | ✅ | `test_nvidia.py`, `test_doctor.py`, `arc models list` |
+| SQLite memory (14 tables, FTS5) | ✅ | `test_memory.py` — 21 tests |
+| Hybrid recall (BM25 + vector + RRF) | ✅ | `test_memory.py`, live `arc memory search` |
+| Provider embeddings | ⚠️ unverified | no `/embeddings` model configured; local hashing is the fallback |
+| Tool registry enforcement | ✅ | `test_tools.py` — 23 tests |
+| Filesystem / PowerShell / process tools | ✅ | real round trips, timeout + tree-kill |
+| Approval broker (default deny) | ✅ | `test_tools.py`, `test_server.py` |
+| Screen capture / UIA / diff | ✅ | `test_vision.py` — 12 tests |
+| Browser automation | ✅ | `test_browser.py` — real Chromium |
+| Kernel loop, resume, cancel | ✅ | `test_kernel.py` — 12 tests |
+| Learning: strategy reuse + errors | ✅ | `test_learning.py` — 13 tests |
+| Output sanitiser (control tokens) | ✅ | `test_nvidia.py` — incl. split-across-chunk cases |
+| Voice: VAD endpointing | ✅ | `test_voice.py` — state machine |
+| Voice: wake word (en + fa) | ✅ | `test_voice.py` — parametrised matches |
+| Voice: microphone → WAV (browser) | ✅ design-complete | `recorder.ts`; needs a real mic + permission (§5.4) |
+| Voice: speech to text (local Whisper) | ✅ | English exact; Persian `fa` @ confidence 1.00 |
+| Voice: Arabic/Persian TTS | ✅ | `edge` engine `fa-IR-DilaraNeural` via `/api/voice/speak` |
+| Voice: English TTS | ✅ | `edge` neural, `sapi` offline fallback |
+| Voice: language routing | ✅ | `test_voice_audio.py` — English voice never reads Persian |
+| Simple UI (default surface) | ✅ | one conversation, RTL, inline approvals, 0 console errors |
+| Live typing of answers (chat + missions) | ✅ | real run: 104 token events, reveal climbed 9→197→…→full |
+| Verbatim action log (real tool args on screen) | ✅ | real `fs_write`: `path=… content=… mode=overwrite` shown |
+| OCR local | ⛔ absent | Tesseract not installed on this machine |
+| HTTP API + WebSocket | ✅ | `test_server.py` — 17 tests |
+| Proactivity: scheduler + notifications | ✅ | `test_schedule.py` — 23 tests; durable in SQLite, catch-up aware |
+| Crash recovery: orphan missions + expired approvals | ✅ | `test_schedule.py`; reconciled on startup |
+| Attachments in, artifacts out | ✅ | `test_server.py`, uploads/`/api/artifacts` verified live via curl |
+| Coding loop: persistent shell + test runner + multi-file patch | ✅ | `test_coding.py` — 22 tests; real PowerShell + pytest |
+| Approval card shows the diff | ✅ | `preview_diff` in `arc/security/policy.py`; `test_coding.py` |
+| Desktop UI (12 panels, RTL) | ✅ | built; all views rendered with 0 console errors |
+| Native Tauri `.exe` | ⛔ not linkable here | MSVC C++ build tools absent (§5.1) |
+
+---
+
+## 2. NVIDIA integration — how it is built
+
+### 2.1 Provider (`arc/llm/providers/nvidia.py`)
+Official `openai` SDK (3.69) as required, with A.R.C. owning policy:
+
+- SDK retries disabled; the model manager's backoff is the only one in play.
+- `reasoning_effort` (`none` / `low` / `high`) sent only when the model declares
+  reasoning support or the provider kind is `nvidia`; on a 400 naming the field it is
+  dropped and the call retried once.
+- The reasoning channel (`reasoning_content` / `model_extra`) is parsed separately and
+  **never rendered as the answer**.
+- `finish_reason == "length"` is reported as truncated, not silently accepted.
+- Errors are classified (auth vs rate-limit vs transient) and **redacted** before they
+  reach a log line or the UI.
+- The client is rebuilt when the event loop changes, so a server reload or a test
+  harness cannot leave a tombstoned connection pool.
+- `nvcf-reqid` is captured for support tickets.
+
+### 2.2 Request defaults
+Text roles route to `qwen/qwen4-35b-a3b` (`reasoning_effort = none`, so it answers
+directly); `vision` routes to `nvidia/nemotron-3.5-super-vl-120b-a12b`. Streaming is on:
+every mode answer is emitted token by token and typed out in the UI. Reasoning effort is
+`high` for the Nemotron fallbacks — cost where it buys quality, thrift where it does not.
+
+### 2.3 Secrets (`arc/secrets.py`)
+- Writes go to **Windows DPAPI** (`CryptProtectData`, per-user). Reads resolve in the
+  order: environment → DPAPI vault → `.env`.
+- **No API can read a key back.** `GET /api/secrets` returns names, presence, source
+  and length only. `PUT /api/secrets/{name}` accepts a value and never echoes it.
+- `arc secrets set|list|check|delete|migrate` — `set` prompts with a hidden input, so a
+  key never lands in shell history. `migrate` moves a plaintext `.env` entry into the
+  vault and deletes the plaintext.
+- Redaction understands `nvapi-…` and `nvcf-…`, on top of `sk-`, `ghp_`, JWT, private
+  keys, bearer tokens, password assignments and card numbers.
+- Secrets are deliberately **not** exported into `os.environ`: the agent runs
+  PowerShell, and children inherit the environment.
+
+### 2.4 Vision privacy (`arc/vision/privacy.py`)
+Cloud image upload is **off by default**. A remote vision provider is refused unless
+`vision.allow_cloud_upload` is enabled; local endpoints are always allowed. The gate
+lives in the tool, not only in configuration, so it cannot be bypassed by calling the
+tool directly.
+
+### 2.5 Output sanitisation (`arc/llm/sanitize.py`)
+Nemotron is trained with an in-band tool protocol, so plain-prose requests can emit
+`<tool_call>…</tool_call>` and sentinel tokens (`<|close|>`, `<|sep|>`) as text. A
+complete-response filter and a streaming filter (which handles markers split across
+chunks) remove them before anything reaches a user, a report or another prompt.
+
+### 2.6 Closing the loop
+Two improvements came directly from live observation:
+
+1. The planner is now required to add a read-back step after every mutation.
+   Previously it wrote a file and declared success without proof; the verifier
+   correctly refused.
+2. A `retry` verdict now triggers a replan (bounded by the same budget) instead of
+   failing the mission outright.
+
+### 2.7 Voice — the full loop, in both languages
+
+```
+microphone (webview) → 16 kHz mono WAV (encoded in the browser, no ffmpeg)
+        → /api/voice/transcribe → faster-whisper (local, multilingual)
+        → /api/chat → Nemotron plans and acts
+        → /api/voice/speak → neural voice → speakers
+```
+
+* **Capture** — the browser records raw PCM and writes the WAV header itself, so the
+  server needs no media dependency. `arc/voice/audio.py` still accepts webm/mp3 via
+  PyAV so the endpoint is not tied to one recorder.
+* **Recognition** — `faster-whisper` `small`, CPU int8. The model is warmed at server
+  start so the first sentence does not wait for a download.
+  Verified: English → exact transcript; Persian → `fa` with confidence 1.00.
+* **Synthesis** — `CompositeTTS` routes **by language**. Neural (Edge) voices are
+  preferred; SAPI remains the offline fallback *only for languages it can actually
+  render*. An English phonemiser is never allowed to read Persian, because that
+  sounds like success while being useless.
+* **Bounded work** — playback polls the output stream with a deadline instead of
+  `sd.wait()`. A wedged sound card previously starved the blocking pool and froze the
+  whole kernel; that is fixed and the pool grew to 12 workers with a slow-call
+  watchdog.
+
+### 2.8 The surface — one conversation, nothing else
+
+Modelled on how a personal agent should feel (Muse-class): a single continuous chat,
+a single place to type or talk, approvals inline where the work happens.
+
+* **No panels.** The twelve instrument panels were removed from the product. Their
+  source remains under `desktop/src/views/` but nothing imports it, so it is not in
+  the bundle (35 modules, 186 kB instead of 49 modules, 250 kB).
+* **Home** is a greeting, four suggestion cards, and the composer. Once a
+  conversation starts, it is just the transcript.
+* **Approvals appear inside the conversation**, above the composer — approve or deny
+  without leaving the chat.
+* **The transcript never jumps.** Auto-scroll only follows when you are already at the
+  bottom, so reading history is not interrupted.
+* **No duplicate messages.** Disconnected/replayed WebSocket events older than the
+  page load are ignored, and an identical reply is never appended twice.
+* **Settings is a small sheet**, not a screen: language, spoken replies, voice status,
+  which brain is answering, and "start a new conversation".
+* Every wait state is visible, and a refused microphone produces a specific
+  instruction rather than a dead button.
+
+### 2.9 The transcript is the product
+
+Everything the agent does is visible **inside the conversation**, and the whole
+record survives a reload.
+
+**Persistence bug found and fixed:** mission answers were published as live events
+but never written to `messages`. Reloading a conversation therefore made the answer
+disappear — which the user experienced as "messages jumping". Every completed turn is
+now stored with its trace.
+
+Each assistant turn carries a `meta.trace`:
+
+```json
+{
+  "phases": ["observe","understand","plan","execute","verify","learn"],
+  "reasoning": [{"phase":"answer","text":"…"}],
+  "plan": {"rationale":"…","success_criteria":"…","tasks":[…]},
+  "steps": [{"title":"…","tool":"fs_write","status":"done","result":"…","duration_ms":20}],
+  "verdict": {"kind":"satisfied","reason":"…","evidence":[…]},
+  "usage": {"in":…,"out":…,"cost_usd":…},
+  "model": "nvidia/…"
+}
+```
+
+In the UI this renders as a collapsible block above each answer: status dot, step
+count, duration, tokens — expanding to the model's reasoning, the plan, the phase
+chips, every tool call with its result, and the verification verdict. While a turn is
+running the block is open and fills in live from the event stream.
+
+**Per-conversation memory.** Each chat gets its own recap: every fourth message the
+kernel summarises the exchange into `sessions.summary` and a `session:<id>` note.
+That recap is injected into the next turn's understanding prompt, and recall already
+searches `global` + the current session scope. Durable facts still go to global
+memory through the memory tools; chat-specific context stays in the chat.
+
+**Conversation history.** A drawer lists every conversation with its message count
+and date; open, rename or delete. Tokens are now accounted across the whole turn —
+planning and verification included — so the numbers in the trace are real.
+
+### 2.11 Presentation
+
+* **Markdown, rendered safely.** Answers arrive with headings, lists, quotes and
+  fenced code; a small renderer builds React elements directly (never
+  `dangerouslySetInnerHTML`), so untrusted model text cannot inject markup. Code
+  blocks carry a language label and a copy button.
+* **Motion that communicates.** Newly streamed tokens fade in, the caret pulses while
+  the model is writing, finished blocks lift into place, and a very slow aurora drifts
+  behind the conversation. All of it respects `prefers-reduced-motion`.
+* **Artifacts.** Files and screenshots a turn produced appear as chips in its trace.
+* **Live timing.** While a turn runs, the elapsed seconds are shown next to the
+  current phase.
+* **Vision consent** is a switch in the settings sheet, off by default, with the exact
+  consequence spelled out.
+
+### 2.10 Fixes that came from real use
+
+Running the agent against this actual desktop surfaced bugs no test had caught:
+
+| Symptom | Cause | Fix |
+| --- | --- | --- |
+| Mission answers vanished after a reload | they were only published as live events, never stored | every completed turn is persisted with its trace |
+| `config/arc.toml` changes were silently ignored | PowerShell wrote a UTF-8 **BOM**; TOML rejects it | loader reads `utf-8-sig` and records load errors for `arc doctor` |
+| The agent claimed "no vision model" while one was configured | the ignored config hid `supports_vision` | same fix; vision candidates resolve again |
+
+### 2.12 From reactive to active — this session
+
+The agent only moved when spoken to. Three gaps closed it: it can now act on its own,
+receive files, and run a real code loop.
+
+**Proactivity (`arc/schedule/`).** A durable scheduler polls SQLite for due work and
+fires it as an ordinary kernel turn, leaving a notification behind. Four shapes:
+`interval`, `daily HH:MM`, `once`, and `watch <path>` (fires only when the folder
+actually changes). Human phrases — «هر ۳۰ دقیقه», `daily 09:00`, `بعد از ۱۵ دقیقه` —
+are parsed by `parse_when`. A run missed while the machine was off fires **once** on
+startup, never a storm. On boot the kernel also reconciles orphans: any mission left
+`RUNNING` by a crash becomes `PAUSED` (resumable, honest) and expired approvals close.
+
+**Attachments and artifacts (`arc/server/routes/artifacts.py`).** The two dead ends are
+gone. Files the user drops, pastes or picks are stored and inlined into the prompt
+(text) or handed to a vision model (images, subject to the privacy gate). Anything a
+tool produces — screenshots, generated files — is recorded in the database and can be
+listed, previewed inline and downloaded. Every path is re-checked against the sandbox,
+so a crafted id cannot read the disk.
+
+**The coding loop (`arc/tools/session_shell.py`, `arc/tools/coding.py`).**
+`shell_session` keeps one PowerShell process alive, so `cd`, `$env:` and activated
+virtualenvs survive between steps — a build that spans several commands now works.
+`run_tests` detects the suite (pytest/npm/cargo/go/make), runs it and reports pass/fail
+counts. `code_apply_edits` applies a batch of edits across several files **atomically**:
+every anchor is verified first, so a batch either fully applies or writes nothing. All
+three feed the approval card, which now shows the **actual unified diff** instead of a
+path — approving a write is no longer a rubber stamp.
+
+### 2.13 The transcript, made honest — every action, typed out live
+
+Two defects made the conversation feel broken, both found by watching a real turn:
+
+1. **Mission answers never streamed.** The final report of every mission was produced by
+   a non-streaming call and emitted as one `assistant.message`, so the "writing" the
+   user saw only ever happened for chit-chat. The report is now generated through the
+   streaming path (`Kernel._stream_summary`) and each token is published live.
+2. **The streamed answer blinked on hand-off.** The live text lived only in a temporary
+   `streaming` buffer that was cleared the instant the row was stored, so the answer
+   vanished for a frame before the stored message re-rendered — the "jumping" the user
+   reported. `assistant.stored` now carries the reply text, and the client holds the
+   final row until the typewriter has caught up (`pendingFinal` → `commitFinal`), so the
+   text is already fully on screen when it is swapped in. There is no gap and no re-fade.
+
+**Every action, verbatim.** `StepOutcome` now records the exact `args` a step ran with,
+`task.updated` and the stored trace both carry them, and the trace renders them as a
+console line — `$ <command>` for shell steps, `key=value` for everything else. The
+trace is open by default for the newest turn, so a run reads top to bottom: phase chips,
+the plan, each tool with its real arguments and result, the verdict, then the typed answer.
+
+### 2.14 Choosing the brain — measured, not assumed
+
+Every model on the NVIDIA endpoint was called directly and profiled (latency, tool-calling,
+Persian, JSON obedience). Most entries in the catalogue are **not enabled** for this account
+and return `404`/`400` (`gemma-3-12b`, `gemma-3-4b`, `cosmos-reason2-8b`, `pplx-decider`,
+`nemotron-3.5-decision-8b`, `bolt-e4b`), so the list is not the choice set.
+
+| Model | Tools | Real task | Note |
+| --- | --- | --- | --- |
+| **`qwen/qwen4-35b-a3b`** | ✅ | **~4–7 s** | fastest tool-caller with top quality |
+| `thinkingmachines/inkling-2-mini` | ✅ | ~10 s | clean runner-up |
+| `nvidia/nemotron-3-ultra-550b-a55b` | ✅ | ~25 s | heavy reasoning fallback |
+| `moonshotai/kimi-k3.1-pro` / `inkling-2-small` | ✅ | 100 s+ | quality-first, too slow interactively |
+| `poolside/laguna-xs-2.1` | ✅ | ~3 s | fast but code-only, sloppy prose |
+| `z-ai/glm-5.3-flash` | ✅ | 212 s | unusable |
+
+**Decision:** `qwen/qwen4-35b-a3b` leads `reasoning`, `coding` and `fast`; Nemotron Ultra
+is the reasoning fallback and Nemotron Lightning the fast fallback; `vision` stays on the
+Nemotron VL pair because the only working vision models here are Nemotron. The routing
+lives in `config/arc.toml`; the partial `ARC_PROVIDER*` overlay that used to shadow it was
+removed from `.env`. The UI header now shows the **active** model (the head of the reasoning
+route), not the first configured one.
+
+### 2.15 Watching it think — a named, live activity panel
+
+A turn spends most of its wall-clock time *before* the first token of the answer:
+observing, understanding, planning, running tools, verifying. A lone pulsing dot said
+nothing about that, so the wait felt like a black box and the answer "arrived suddenly".
+
+`desktop/src/components/Thinking.tsx` replaces the dot with a live panel that says exactly
+what is happening right now:
+
+- a **named activity** (`در حال نگاه به صفحه` → `در حال خواندن درخواست` →
+  `در حال طراحی برنامه` → `در حال اجرای گامها` → `در حال بررسی نتیجه` → `در حال جمعبندی`
+  → `در حال نوشتن پاسخ`), driven by `PHASE_CHANGED`;
+- the **exact step being worked on** — the running task's title/description and the tool
+  name — plus a `done/total` step counter and a seconds ticker;
+- a **phase rail** of chips that flip `todo → active → done (✓)` as the turn advances;
+- a bottom **shimmer** bar.
+
+The `answer` phase is now published by the kernel (`_phase_answer` and `_stream_summary`)
+so the panel reads "writing the answer" during the hand-off, then the panel yields to the
+typewriter. All transitions are opacity/colour only — never transforms — both to keep the
+motion soft and to avoid the composited-layer bug that once let content paint above the
+fixed overlays. Every `trace-step` eases in rather than popping.
+
+### 2.16 The second cursor — background computer use
+
+Toggle **Cursor mode** (the pointer icon in the composer, or Settings → *Virtual
+pointer*) and the agent stops looking like a chat and starts looking like a hand. A
+separate, always-on-top pointer glides across the real desktop while the user keeps
+using their own mouse — the two coexist. The design is taken from Codex's computer use.
+
+How it is built (`arc/vision/cursor.py`):
+
+- **A real overlay window, not a DOM trick.** A `WS_EX_LAYERED | WS_EX_TRANSPARENT |
+  WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE` popup is blitted with
+  `UpdateLayeredWindow` from premultiplied BGRA sprites. It is click-through, never
+  takes focus, and is invisible to the taskbar. The physical mouse is untouched.
+- **Motion, not teleport.** A damped spring (`k=190, c=24`) pulls the pointer toward its
+  target; speed-dependent heading selects one of 24 pre-rendered rotations, so the arrow
+  *turns* in the direction it is swimming. A click dips the sprite for 140 ms.
+- **Acting without stealing the mouse.** Structural actions use UI Automation
+  (`Invoke`/`Toggle`/`Select` → `SetValue`). `ui_click`, `ui_type`, `ui_focus` and the
+  new `cursor_move` glide the pointer to the element first, then act through
+  accessibility. Coordinate clicks try `ControlFromPoint` → automation before a real
+  click, and label the fallback.
+- **A mode, not a tool.** Enabling it injects `prompts.CURSOR_MODE` into understanding,
+  planning and answering, steering the agent to GUI tools and element grounding over
+  shell shortcuts. The kernel owns the overlay lifecycle (`apply_cursor_mode`, started
+  from config, stopped on shutdown).
+- **API + UI.** `GET /api/cursor`, `POST /api/cursor/{toggle,demo,point,wiggle}`; the
+  composer has a glowing pointer toggle and Settings has a labelled switch. Toggling on
+  plays a short four-corner tour so the pointer announces itself.
+
+Verified live on this machine: toggling from the UI started the overlay, `cursor_move`
+through the registry reported `pointer moved to (760, 520)`, a full-desktop capture
+showed the teal arrow at that point floating over the browser, and toggling off removed
+it (`position: null`).
+
+### 2.17 Machine-local autonomy (`config/arc.local.toml`)
+
+At the owner's request this machine runs a fully-capable, autonomous profile. It lives in
+the git-ignored `config/arc.local.toml`, so the committed defaults stay conservative:
+
+- `security.approval_threshold = "critical"` — LOW/MEDIUM/HIGH run without a prompt; only
+  CRITICAL asks. CRITICAL can never be auto-approved (a core invariant, not a setting).
+- `allow_registry`, `allow_system_settings`, `allow_package_install`,
+  `allow_self_modification` all true, which unblocks the last gated tools. Result:
+  **all 56 tools are available, none blocked.**
+- `vision.allow_cloud_upload = true` — the agent can *see*. `screen_describe` / `screen_ocr`
+  route through the Nemotron VL vision model (there is no local OCR here). Verified live:
+  asked to describe the screen, it returned a correct description of the open application.
+- `cursor.enabled = true` — the virtual pointer starts with the server.
+
+The OS-level rails are kept on purpose: `denied_paths` (`C:\Windows`, `Program Files`, …)
+and `denied_commands` (`format`, `diskpart`, `shutdown`, …) remain in force. Revert by
+deleting `config/arc.local.toml` and restarting the server.
+
+### 2.18 Making the cursor actually *work*
+
+Watching the agent try to add two numbers in Calculator exposed three defects that made the
+virtual pointer look decorative. All three are fixed:
+
+1. **`null` arguments failed the whole call.** A model that wrote `"window_handle": null` for
+   an optional field got `invalid arguments … should be integer (got null)` and the tool never
+   ran. The registry now treats an explicit null as "absent" before validation.
+2. **A control name lost to placeholder coordinates.** `ui_click` used `x`/`y` first, so a
+   planner that filled them with `0` clicked the top-left corner and reported success. The tool
+   now prefers an `element` or a `name`, and **refuses a blind (0,0) click** outright.
+3. **Digit/symbol names did not match.** Calculator's buttons are `Five`, `Plus`, `Equals`; a
+   model writes `5`, `+`, `=`. `uia.find` now tries aliases ('5'↔'Five', '+'↔'Plus',
+   '='↔'Equals') after the literal name.
+
+To let the pointer do real work on apps with *no* accessibility tree (canvases, games, custom
+widgets), there is now a genuine input layer:
+
+- `arc/vision/input.py` — `SendInput` for clicks, double/right-click, drag, wheel and Unicode
+  typing, plus a key parser (`ctrl+s`, `alt+f4`, `page-down`). Every pointer action restores
+  the user's real cursor, so the physical mouse is left where the user had it.
+- `arc/tools/computer.py` — the `computer` tool: `move`, `click`, `double_click`,
+  `right_click`, `type`, `key`, `scroll`, `drag`. The visible pointer flies to the target
+  first, then the real input fires. This is the escape hatch for anything `ui_*` cannot reach.
+
+Verified live, end to end: asked to *"open Calculator and work out 5 + 7 by clicking"*, the
+agent read the UI tree, took each button's AutomationId, glided the virtual pointer to each and
+invoked it — the display ended at **12** and the mission reported **completed**.
+
+---
+
+## 3. Repository map
+
+```
+arc/
+  core/          kernel loop, planner, executor, verifier, observer, router, prompts
+  tools/         56 tools (fs, shell, session shell, web, browser, vision, cursor, computer, dev, coding, memory, schedule) + registry
+  memory/        SQLite store, embeddings, hybrid recall, schedules & notifications
+  llm/           manager, openai-compat transport, nvidia provider, json repair, sanitizer
+  security/      policy, approvals (+ diff preview), redaction
+  secrets.py     DPAPI vault + .env + env resolution
+  vision/        capture, UIA, OCR, diff, privacy gate
+  voice/         VAD, wake word, TTS, STT, session
+  schedule/      durable scheduler + human time phrases
+  learning/      strategy reuse, error clustering
+  server/        FastAPI routes (system, chat, missions, memory, ops, providers, schedules, artifacts, voice) + WS
+  doctor.py      honest capability report
+  __main__.py    CLI: doctor/serve/chat/memory/models/tools/mission/secrets/nvidia
+tests/           261 offline + 10 live
+desktop/         Tauri 2 shell + React UI (simple surface + optional panels, RTL)
+config/arc.toml  providers, routing, policy, budgets
+scripts/         bootstrap, start-server (detached), stop-server, run-cli, build-ui, probe_nvidia, make_icons
+```
+
+---
+
+## 4. How to verify
+
+```powershell
+# offline: hermetic, no network, no credentials
+.\.venv\Scripts\python.exe -m pytest -q
+
+# live: real NVIDIA endpoint (costs requests)
+.\.venv\Scripts\python.exe -m pytest -m live -q
+
+# machine truth
+.\.venv\Scripts\python.exe -m arc doctor --probe
+
+# provider probe
+.\.venv\Scripts\python.exe -m arc nvidia --tools
+```
+
+---
+
+## 5. Known gaps — stated plainly
+
+### 5.1 The native `.exe` cannot be built on this machine
+Rust's MSVC target needs `link.exe`. Visual Studio 2022 is installed **without the C++
+workload** (`VC\Tools\MSVC` is absent). Remedy: install **Build Tools 2022** with
+*Desktop development with C++*, then `.\scripts\build-ui.ps1 -Installer`.
+The product is fully usable without it: `desktop/dist` is built and served at `/ui/`.
+
+### 5.2 Other honest gaps
+1. **Provider embeddings unverified** — no embedding model is configured; recall uses
+   the labelled lexical backend.
+2. **Persian STT orthography is imperfect** — Whisper `small` heard «آزمایش تشخیص» as
+   «ازمائیش تشخص». Semantically right, orthographically loose. `medium` is better.
+3. **Edge TTS is a cloud service** — the natural Persian voice calls Microsoft's
+   endpoint; it is the only free way to speak Persian without a Windows voice pack.
+   With no network, Persian replies stay silent rather than mispronounced.
+4. **Microphone permission is a real dependency** — the browser/WebView2 must be
+   allowed to record. The UI explains this clearly when it is refused.
+5. **Local OCR absent** — Tesseract is not installed. Vision-model OCR works.
+6. **No Persian SAPI voice** — SAPI here is English-only, which is exactly why the
+   composite engine routes Persian elsewhere.
+7. **Reasoning tokens are billed** — effort `high` improves planning and costs tokens.
+8. **`anthropic` / `google` native protocols** — still via the OpenAI-compatible path.
+9. **Web search** — DuckDuckGo HTML parsing is fragile; failures are reported honestly.
+10. **Barge-in** — microphone-energy based; open speakers can self-interrupt.
+11. **One tool per step** — the transport parses several `tool_calls`, but the executor
+    serialises steps so UI Automation and file writes cannot race.
+
+### 5.3 What still needs you to prove
+The microphone path is wired end to end and each half is verified independently
+(capture format, transcription, agent turn, speech output). The one thing an automated
+agent cannot grant itself is microphone permission in the desktop webview, so the
+first real spoken turn is yours:
+
+```powershell
+.\scripts\start-server.ps1 -Open
+# press the mic, say «سلام، حالت چطور است؟», press it again
+```
+
+### 5.4 Credential hygiene note
+The API key supplied for this integration arrived through a chat transcript, so it must
+be treated as **partly exposed**. It is stored only in the DPAPI vault and appears
+nowhere in source, config, docs, logs or reports (verified by scan). **Rotate it at
+build.nvidia.com once acceptance is complete**, then run:
+
+```powershell
+.\.venv\Scripts\python.exe -m arc secrets set nvidia
+```
+
+---
+
+## 6. Next steps (priority order)
+
+1. Rotate the exposed key and re-run `pytest -m live`.
+2. Install MSVC C++ build tools and produce the signed NSIS installer.
+3. Regenerate an answer, and search across conversation history.
+4. Add a real embedding model so recall upgrades from lexical to semantic.
+5. Install Tesseract + a Persian SAPI voice for offline OCR and Persian speech.
