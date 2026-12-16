@@ -26,20 +26,20 @@
 
 | Package | Size | SHA-256 |
 | --- | --- | --- |
-| [`install.ps1`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/install.ps1) — Windows installer | 2.5 KB | `101df696…a25db7c63c38c8fa42c2717bef4f2ec700bcaf4c` |
+| [`install.ps1`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/install.ps1) — Windows installer | 2.6 KB | `3d3436d4…e679fcb0ea867e4fc4565d8` |
 | [`install.sh`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/install.sh) — Linux/macOS installer | 5.0 KB | `30463429…b35201d29007fb7c862094e9` |
 | [`arc_kernel-0.11.0b1-py3-none-any.whl`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc_kernel-0.11.0b1-py3-none-any.whl) — wheel | 299 KB | `05c679cb…339bcecc754d6ccc1` |
-| [`arc-beta-0.11-source.zip`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-beta-0.11-source.zip) | 1.0 MB | `0c68f9e9…6743b80caebf86607` |
-| [`arc-beta-0.11-source.tar.gz`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-beta-0.11-source.tar.gz) | 0.9 MB | `23652a81…dbe3df2e0cc181` |
+| [`arc-beta-0.11-source.zip`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-beta-0.11-source.zip) | 1.0 MB | `66ad6a65…40b874ad379b246f6551b2f` |
+| [`arc-beta-0.11-source.tar.gz`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-beta-0.11-source.tar.gz) | 0.9 MB | `0d42d7a1…9a2e314038bda74b97653862` |
 
 <details>
 <summary>Full checksums</summary>
 
 ```text
 05c679cb69e265046b911c69d721dacbcf8b0a9978cac7e339bcecc754d6ccc1  arc_kernel-0.11.0b1-py3-none-any.whl
-0c68f9e9195712f17fe9c8321c27d6f1e7a92dc70cfc95c6743b80caebf86607  arc-beta-0.11-source.zip
-23652a8103f43b13a2223efc8b4033b71b515527645bd85e49dbe3df2e0cc181  arc-beta-0.11-source.tar.gz
-101df69603649eb6b4b4fef9a25db7c63c38c8fa42c2717bef4f2ec700bcaf4c  install.ps1
+66ad6a65c157cf20138a845f843083d884247b33140b874ad379b246f6551b2f  arc-beta-0.11-source.zip
+0d42d7a138b7df3b594de6e57bbbf65191c5cc109a2e314038bda74b97653862  arc-beta-0.11-source.tar.gz
+3d3436d47ba7d9b11227ea652611ebd7e3d099335e679fcb0ea867e4fc4565d8  install.ps1
 30463429b324d9360644385aa559f7e6dc176101b35201d29007fb7c862094e9  install.sh
 ```
 </details>
