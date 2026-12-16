@@ -104,3 +104,80 @@ def test_executor_reports_an_unresolvable_reference():
     assert result.outcomes[0].status == "failed"
     assert "could not be resolved" in (result.outcomes[0].error or "")
     assert registry.calls == []
+
+
+# ---------------------------------------------------------------------------
+# automatic argument repair
+# ---------------------------------------------------------------------------
+
+
+class _Usage:
+    prompt_tokens = 5
+    completion_tokens = 5
+
+
+class _FakeResult:
+    usage = _Usage()
+
+
+class _RepairLLM:
+    def __init__(self) -> None:
+        self.calls = 0
+
+    async def complete_json(self, messages, **kwargs):  # noqa: ANN001
+        self.calls += 1
+        return {"before": "C:/shots/a.png", "after": "C:/shots/a.png"}, _FakeResult()
+
+
+class _RepairRegistry:
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, dict]] = []
+
+    def require(self, name):  # noqa: ANN001
+        from types import SimpleNamespace
+
+        return SimpleNamespace(
+            parameters={
+                "type": "object",
+                "properties": {"before": {"type": "string"}, "after": {"type": "string"}},
+            },
+            description="compare two screenshots",
+        )
+
+    async def invoke(self, name, args, ctx=None):  # noqa: ANN001
+        self.calls.append((name, dict(args)))
+        if name == "screen_capture":
+            return ToolResult.success("saved", data={"path": "C:/shots/a.png"})
+        if "before_cursor_test" in str(args.get("before", "")):
+            return ToolResult.failure("image not found: before_cursor_test")
+        return ToolResult.success("changed 3%", data={"ratio": 0.03})
+
+
+def test_executor_repairs_bad_arguments_once():
+    registry = _RepairRegistry()
+    llm = _RepairLLM()
+    executor = Executor(
+        registry=registry,
+        ctx=_Ctx(),
+        llm=llm,
+        settings=None,
+        budget=Budget(),
+        mission_id="m",
+        verify_steps=False,
+        max_attempts=2,
+    )
+    specs = [
+        TaskSpec(title="capture", tool="screen_capture", args={}),
+        TaskSpec(
+            title="diff",
+            tool="screen_diff",
+            args={"before": "before_cursor_test", "after": "after"},
+            depends_on=[0],
+        ),
+    ]
+    result = asyncio.run(executor.run(specs, ["t0", "t1"], goal="g"))
+    assert [outcome.status for outcome in result.outcomes] == ["done", "done"]
+    assert llm.calls == 1, "the model should be asked to repair exactly once"
+    # capture, failed diff, repaired diff
+    assert [name for name, _ in registry.calls] == ["screen_capture", "screen_diff", "screen_diff"]
+    assert registry.calls[-1][1]["before"] == "C:/shots/a.png"

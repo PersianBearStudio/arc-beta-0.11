@@ -10,6 +10,7 @@ mission leaves a truthful record that :meth:`Kernel.resume` can pick up.
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
@@ -30,6 +31,23 @@ log = get_logger(__name__)
 
 #: Tool failures that are worth one blind retry (the cause is transient).
 _TRANSIENT_MARKERS = ("timeout", "timed out", "temporarily", "connection", "busy", "locked")
+
+#: Failures that usually mean the arguments were wrong, so one repair attempt can fix them.
+_BAD_ARG_MARKERS = (
+    "not found",
+    "no control",
+    "invalid",
+    "missing",
+    "requires",
+    "must be",
+    "should be",
+    "expected",
+    "could not be resolved",
+    "does not exist",
+    "unknown argument",
+    "unrecognized",
+    "no such",
+)
 
 #: A reference to an earlier step's output, e.g. {{0.result.path}}.
 _REFERENCE = re.compile(r"\{\{\s*([^{}]+?)\s*\}\}")
@@ -405,8 +423,17 @@ class Executor:
                     )
                 if last_error is None:
                     break
-                if attempt < self.max_attempts and self._is_transient(last_error):
+                if attempt >= self.max_attempts:
+                    break
+                if self._is_transient(last_error):
                     log.info("retrying step %s after a transient failure", index)
+                    continue
+                # Not transient: one bounded attempt to repair the arguments from the real
+                # values earlier steps produced (wrong path, wrong field, bad reference).
+                repaired = await self._repair_args(spec, resolved_args, last_error)
+                if repaired is not None and repaired != resolved_args:
+                    log.info("repaired arguments for step %s after: %s", index, last_error[:120])
+                    resolved_args = repaired
                     continue
                 break
 
@@ -550,6 +577,81 @@ class Executor:
     def _is_transient(self, error: str) -> bool:
         lowered = error.casefold()
         return any(marker in lowered for marker in _TRANSIENT_MARKERS)
+
+    def _looks_like_bad_args(self, error: str) -> bool:
+        lowered = (error or "").casefold()
+        if any(marker in lowered for marker in ("blocked", "not approved", "permission", "timeout")):
+            return False
+        return any(marker in lowered for marker in _BAD_ARG_MARKERS)
+
+    async def _repair_args(
+        self, spec: TaskSpec, args: dict[str, Any], error: str
+    ) -> dict[str, Any] | None:
+        """One bounded attempt to fix a failed tool call's arguments.
+
+        The model sees the tool schema, the arguments that failed, the error, and the real
+        values earlier steps produced, then returns corrected arguments. This turns
+        ``image not found: {{0.result.path}}`` or a wrong field name into a working retry
+        instead of a dead mission.
+        """
+        if self.llm is None or not spec.tool or not self._looks_like_bad_args(error):
+            return None
+        try:
+            tool = self.registry.require(spec.tool)
+        except Exception:  # noqa: BLE001
+            return None
+        schema = getattr(tool, "parameters", {}) or {}
+        context = {
+            "tool": spec.tool,
+            "description": str(getattr(tool, "description", ""))[:400],
+            "schema": schema,
+            "current_arguments": args,
+            "error": error,
+            "previous_step_outputs": {str(key): value for key, value in self._results.items()},
+        }
+        messages = [
+            ChatMessage.system(
+                "You fix one failed tool call. Return ONLY a JSON object of corrected "
+                "arguments that match the tool schema. Use data from previous_step_outputs "
+                "directly; if you cite a step, use {{INDEX.field}} exactly. No prose."
+            ),
+            ChatMessage.user(json.dumps(context, ensure_ascii=False, default=str)[:9000]),
+        ]
+        try:
+            parsed, result = await self.llm.complete_json(
+                messages,
+                role="fast",
+                temperature=0.0,
+                max_tokens=900,
+                session_id=getattr(self.ctx, "session_id", None),
+            )
+        except Exception as exc:  # noqa: BLE001
+            log.debug("argument repair call failed: %s", exc)
+            return None
+        if not isinstance(parsed, dict) or not parsed:
+            return None
+        properties = schema.get("properties") if isinstance(schema, dict) else None
+        if isinstance(properties, dict) and properties:
+            parsed = {key: value for key, value in parsed.items() if key in properties}
+        if not parsed:
+            return None
+        try:
+            parsed = resolve_refs(parsed, self._results)
+        except UnresolvedReference:
+            return None
+        if self.on_usage is not None:
+            try:
+                self.on_usage(result)
+            except Exception:  # noqa: BLE001
+                pass
+        try:
+            self.budget.spend(
+                tokens_in=result.usage.prompt_tokens,
+                tokens_out=result.usage.completion_tokens,
+            )
+        except Exception:  # noqa: BLE001
+            pass
+        return parsed
 
     def _persist(self, task_id: str, fields: dict[str, Any]) -> None:
         if self.persist is None:

@@ -418,7 +418,7 @@ class _Overlay:
     # -- commands ---------------------------------------------------------
 
     def move_to(
-        self, x: float, y: float, *, wait: bool = True, timeout: float = 2.5
+        self, x: float, y: float, *, wait: bool = True, timeout: float = 1.2
     ) -> bool:
         with self._lock:
             self._cursor.aim(x, y)
@@ -719,7 +719,7 @@ class CursorController:
     # -- commands ---------------------------------------------------------
 
     def move_to(
-        self, x: float, y: float, *, wait: bool = True, timeout: float = 2.5
+        self, x: float, y: float, *, wait: bool = True, timeout: float = 1.2
     ) -> bool:
         overlay = self._overlay
         if overlay is None:
