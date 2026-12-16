@@ -402,6 +402,13 @@ class Executor:
                     f"the step reference {exc.token} could not be resolved. Cite an earlier "
                     "step as {{INDEX.field}}, for example {{0.result.path}}."
                 )
+        if resolve_error is not None:
+            # The model cited the wrong step number; let it repair the arguments from the
+            # outputs that actually exist before giving up.
+            repaired = await self._repair_args(spec, dict(spec.args or {}), resolve_error)
+            if repaired is not None:
+                resolved_args = repaired
+                resolve_error = None
         self._emit_task(task_id, spec, TaskStatus.RUNNING, args=resolved_args)
         self._persist(task_id, {"status": TaskStatus.RUNNING.value})
         started = __import__("time").perf_counter()

@@ -284,6 +284,7 @@ class Kernel:
         stream: bool = False,
         cwd: str | None = None,
         attachments: TurnAttachments | None = None,
+        intent: Intent | None = None,
     ) -> MissionOutcome:
         started = time.time()
         store = self.memory.store
@@ -307,7 +308,23 @@ class Kernel:
             outcome.usage_baseline = (baseline.prompt_tokens, baseline.completion_tokens)
 
         try:
-            intent = await self._phase_understand(session.id, user_text, outcome, cwd=cwd)
+            if intent is None:
+                intent = await self._phase_understand(session.id, user_text, outcome, cwd=cwd)
+            else:
+                # The streaming path already observed, recalled and understood this turn.
+                # Reuse that instead of paying for a second observe + recall + model call.
+                outcome.phase_trace.extend([Phase.OBSERVE.value, Phase.UNDERSTAND.value])
+                self.bus.publish(
+                    EventKind.PHASE_CHANGED, {"phase": Phase.OBSERVE.value}, session_id=session.id
+                )
+                self.bus.publish(
+                    EventKind.PHASE_CHANGED, {"phase": Phase.UNDERSTAND.value}, session_id=session.id
+                )
+                self.bus.publish(
+                    EventKind.PHASE_CHANGED,
+                    {"phase": Phase.UNDERSTAND.value, "done": True, "intent": intent.to_dict()},
+                    session_id=session.id,
+                )
             outcome.intent = intent
 
             if not (intent.kind == IntentKind.MISSION or intent.needs_tools):
@@ -392,7 +409,14 @@ class Kernel:
             cursor_mode=self.settings.cursor.enabled,
         )
         if intent.kind == IntentKind.MISSION or intent.needs_tools:
-            outcome = await self.handle(user_text, session_id=session.id, cwd=cwd)
+            # Reuse the observation, recall and understanding we just computed instead of
+            # making handle() do all of it a second time.
+            self._last_observation = observation
+            self._last_memory_text = memory_text
+            self._last_conversation = conversation
+            outcome = await self.handle(
+                user_text, session_id=session.id, cwd=cwd, intent=intent
+            )
             yield outcome.text
             return
         collected: list[str] = []

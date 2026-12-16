@@ -123,6 +123,7 @@ def capture_screen(
         frame = sct.grab(box)
         png_bytes = mss_module.tools.to_png(frame.rgb, frame.size)
     destination.write_bytes(png_bytes)
+    _stamp_virtual_cursor(destination, origin)
     return Capture(
         path=destination,
         width=int(frame.width),
@@ -132,6 +133,41 @@ def capture_screen(
         captured_at=time.time(),
         label=label,
     )
+
+
+def _stamp_virtual_cursor(destination: Path, origin: tuple[int, int]) -> None:
+    """Burn the visible virtual pointer into the capture.
+
+    ``BitBlt`` of the screen does not include the mouse cursor or a layered overlay
+    window, so a screenshot taken while the agent works shows no pointer at all — the
+    agent cannot verify its own movement and ``screen_diff`` reports "no change". We draw
+    the pointer at its real position instead: honest, and it makes the movement visible
+    in the evidence.
+    """
+    try:
+        from arc.vision import cursor as cursor_mod
+
+        controller = cursor_mod.get_cursor_controller()
+        if not controller.enabled:
+            return
+        position = controller.status().get("position")
+        if not position:
+            return
+        x = int(position["x"]) - int(origin[0])
+        y = int(position["y"]) - int(origin[1])
+        from PIL import Image, ImageDraw
+
+        with Image.open(destination) as raw:
+            image = raw.convert("RGBA")
+        if not (0 <= x < image.width and 0 <= y < image.height):
+            return
+        draw = ImageDraw.Draw(image, "RGBA")
+        points = [(x, y), (x - 14, y - 8), (x - 9, y), (x - 14, y + 8)]
+        draw.polygon(points, fill=(46, 230, 214, 235), outline=(255, 255, 255, 230))
+        draw.line([points[0], points[2]], fill=(255, 255, 255, 200), width=1)
+        image.convert("RGB").save(destination)
+    except Exception as exc:  # noqa: BLE001 - decoration must never break a capture
+        log.debug("could not stamp the virtual cursor: %s", exc)
 
 
 def capture_window(

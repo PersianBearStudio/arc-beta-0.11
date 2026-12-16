@@ -134,11 +134,18 @@ Hard rules:
 - A reasoning step (tool: null) is for analysis of earlier results. In a reasoning
   step you cannot call tools, so never emit tool-call markup there.
 - **To use a value an earlier task produced, cite it as `{{INDEX.field}}`** where INDEX is
-  the earlier task's 0-based number. `{{0.result.path}}` is the file path task 0 returned
-  (e.g. a screenshot); `{{1.result.best}}` is the element ui_find returned in task 1;
-  `{{2.artifacts.0.path}}` is the first artifact of task 2. No other placeholder syntax is
-  understood. Example: capture → capture → compare uses before=`{{0.result.path}}` and
-  after=`{{1.result.path}}`.
+  the earlier task's 0-based number. No other placeholder syntax is understood.
+- **A citation must point at a task that actually produces that value.** Before writing
+  `{{N.field}}`, ask what task N does. A file path exists only after a task writes a file
+  (`screen_capture`, `fs_write`). If nothing produces the value yet, **add the task that
+  produces it**, then cite that task. Never cite a task that only moves the mouse, clicks,
+  launches, or reasons.
+- Which outputs you can cite: `screen_capture` → `path`; `ui_find` → `best` (the element,
+  pass it straight to ui_click/ui_type); `ui_tree` → `nodes`; `clipboard_get` → `text`.
+- **Pattern "capture, change something, capture again, compare"** (four tasks, in order):
+  `0 screen_capture` → `1 <the change, e.g. computer>` → `2 screen_capture` →
+  `3 screen_diff(before={{0.result.path}}, after={{2.result.path}})`. The second capture is
+  its own task; do not reuse the first one's path for `after`.
 - To operate a GUI app: list windows (ui_windows), locate controls (ui_find/ui_tree), then
   act with ui_click / ui_type / ui_focus. For anything with no accessibility element (a
   canvas, a game, a custom widget) use the `computer` tool — real mouse and keyboard: move,
@@ -216,12 +223,20 @@ You cannot call tools in this step. Do not emit tool-call markup or sentinel tok
 
 
 def tool_catalog(tools: list[dict[str, str]]) -> str:
-    """Render the tool list compactly for a planner prompt."""
+    """Render the tool list compactly for a planner prompt.
+
+    Each description is trimmed to its first sentence or so: the planner needs to know
+    what a tool is for, not its full manual. A shorter prompt means a faster first token
+    and a smaller chance the model loses the plan in the noise.
+    """
     if not tools:
         return "(no tools are available)"
     lines = []
     for tool in tools:
-        lines.append(f"- {tool['name']}: {tool['description']}")
+        description = " ".join(str(tool.get("description") or "").split())
+        if len(description) > 130:
+            description = description[:127].rstrip() + "..."
+        lines.append(f"- {tool['name']}: {description}")
     return "\n".join(lines)
 
 

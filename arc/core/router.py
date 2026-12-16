@@ -110,7 +110,7 @@ class Budget:
 
 #: Complexity -> (role used for planning, plan ceiling, tool ceiling).
 COMPLEXITY_PROFILES: dict[str, dict[str, Any]] = {
-    "simple": {"plan_role": "fast", "max_tasks": 3, "max_tool_calls": 10, "max_replans": 1},
+    "simple": {"plan_role": "fast", "max_tasks": 6, "max_tool_calls": 16, "max_replans": 2},
     "moderate": {"plan_role": "reasoning", "max_tasks": 8, "max_tool_calls": 30, "max_replans": 2},
     "complex": {"plan_role": "reasoning", "max_tasks": 18, "max_tool_calls": 60, "max_replans": 3},
 }

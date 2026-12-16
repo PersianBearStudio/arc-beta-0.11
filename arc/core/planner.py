@@ -118,7 +118,7 @@ async def plan(
 
     messages = [ChatMessage.system(sections[0]), ChatMessage.user("\n\n".join(sections[1:]))]
     parsed, result = await llm.complete_json(
-        messages, role=role, temperature=0.1, max_tokens=3_000, session_id=session_id
+        messages, role=role, temperature=0.1, max_tokens=2_000, session_id=session_id
     )
     if parsed is None:
         raise PlanInvalid(["the model did not return a JSON plan"], raw=result.text or "")
@@ -234,7 +234,7 @@ def _render_tools(tools: list[dict[str, str]]) -> str:
                 kind = "|".join(str(item) for item in prop["enum"])
             rendered_args.append(f"{name}{marker}:{kind}")
         args_text = ", ".join(rendered_args) if rendered_args else "no arguments"
-        lines.append(f"- {tool['name']}({args_text}) — {tool.get('description', '')[:200]}")
+        lines.append(f"- {tool['name']}({args_text}) — {tool.get('description', '')[:110]}")
     return "\n".join(lines)
 
 
