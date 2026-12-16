@@ -43,3 +43,6 @@ an
 
 # local build output
 /dist/
+
+# python build/ artifact
+/build/
