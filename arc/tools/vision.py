@@ -486,6 +486,19 @@ class UiClickTool(Tool):
         if target is not None:
             await _glide(ctx, rect=target.get("rect"), press=True)
             outcome = await run_blocking(uia.invoke, target)
+            if not outcome.ok and target.get("name"):
+                # The element reference went stale. Re-locate by name and try again instead
+                # of failing or falling back to a guessed coordinate.
+                matches = await run_blocking(
+                    uia.find,
+                    name=str(target.get("name")),
+                    control_type=str(target.get("control_type") or ""),
+                    hwnd=window_handle,
+                    max_results=5,
+                    interactive_only=True,
+                )
+                if matches:
+                    outcome = await run_blocking(uia.invoke, matches[0])
             return _action_result(outcome)
 
         # Only a coordinate click is left. Guard against a planner that fills x/y with 0

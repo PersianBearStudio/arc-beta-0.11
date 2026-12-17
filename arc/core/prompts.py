@@ -146,12 +146,14 @@ Hard rules:
   `0 screen_capture` → `1 <the change, e.g. computer>` → `2 screen_capture` →
   `3 screen_diff(before={{0.result.path}}, after={{2.result.path}})`. The second capture is
   its own task; do not reuse the first one's path for `after`.
-- To operate a GUI app: list windows (ui_windows), locate controls (ui_find/ui_tree), then
-  act with ui_click / ui_type / ui_focus. For anything with no accessibility element (a
-  canvas, a game, a custom widget) use the `computer` tool — real mouse and keyboard: move,
-  click, double_click, right_click, type, key, scroll, drag. Pass `window_handle` (or the
-  element) so the target window is raised first. In cursor mode a visible second pointer
-  flies to the target.
+- To operate a GUI app: if you know the control's label, call `ui_click` with `name=` or
+  `ui_type` with `name=` directly — the tool finds the control itself, so you do not need a
+  separate ui_find step. Use ui_windows / ui_find / ui_tree only when you do not know the
+  label or the app is custom. For anything with no accessibility element (a canvas, a game, a
+  custom widget) use the `computer` tool — real mouse and keyboard: move, click,
+  double_click, right_click, type, key, scroll, drag. Pass `window_handle` (or the element)
+  so the target window is raised first. In cursor mode a visible second pointer flies to the
+  target.
 - If the goal cannot be done with the available tools, return zero tasks and explain why in rationale.
 """
 )

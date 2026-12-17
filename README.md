@@ -21,7 +21,7 @@
   <img src="https://img.shields.io/badge/version-0.11.0--beta-2ee6d6?style=flat-square&labelColor=0b1220" />
   <img src="https://img.shields.io/badge/license-proprietary-8b5cf6?style=flat-square&labelColor=0b1220" />
   <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-2ee6d6?style=flat-square&labelColor=0b1220" />
-  <img src="https://img.shields.io/badge/tests-270%20passing-7ee787?style=flat-square&labelColor=0b1220" />
+  <img src="https://img.shields.io/badge/tests-271%20passing-7ee787?style=flat-square&labelColor=0b1220" />
   <img src="https://img.shields.io/badge/python-3.11%2B-3776AB?style=flat-square&logo=python&logoColor=white&labelColor=0b1220" />
   <img src="https://img.shields.io/badge/lint-ruff%20clean-8b5cf6?style=flat-square&labelColor=0b1220" />
 </p>
@@ -179,7 +179,7 @@ and your key. A fully local setup works too (Ollama on `http://127.0.0.1:11434/v
 ### ðŸ§ª Development
 
 ```bash
-python -m pytest -q          # 270 offline tests
+python -m pytest -q          # 271 offline tests
 ruff check arc tests         # lint
 python -m arc doctor --probe # capability report
 ```

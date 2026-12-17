@@ -496,7 +496,7 @@ arc/
   server/        FastAPI routes (system, chat, missions, memory, ops, providers, schedules, artifacts, voice) + WS
   doctor.py      honest capability report
   __main__.py    CLI: doctor/serve/chat/memory/models/tools/mission/secrets/nvidia
-tests/           270 offline + 10 live
+tests/           271 offline + 10 live
 desktop/         Tauri 2 shell + React UI (simple surface + optional panels, RTL)
 config/arc.toml  providers, routing, policy, budgets
 scripts/         bootstrap, start-server (detached), stop-server, run-cli, build-ui, probe_nvidia, make_icons

@@ -106,6 +106,9 @@ def _validate(value: Any, schema: dict[str, Any], path: str, problems: list[str]
 
 
 def _matches_type(value: Any, expected: str) -> bool:
+    # A {{N.field}} citation is resolved later to the right type; do not reject it now.
+    if isinstance(value, str) and "{{" in value and "}}" in value:
+        return True
     if expected == "integer":
         return isinstance(value, int) and not isinstance(value, bool)
     if expected == "number":

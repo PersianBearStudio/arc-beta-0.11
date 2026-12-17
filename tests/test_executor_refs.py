@@ -47,6 +47,16 @@ def test_resolve_refs_rejects_unknown():
         resolve_refs("{{9.result.path}}", _ns())
 
 
+def test_validator_accepts_deferred_reference():
+    # A {{N.field}} citation is a string now but an integer later; plan validation must not
+    # reject the plan for it. A genuine wrong-typed literal is still rejected.
+    from arc.tools.validate import validate
+
+    schema = {"type": "object", "properties": {"window_handle": {"type": "integer"}}}
+    assert validate({"window_handle": "{{1.result.best.hwnd}}"}, schema) == []
+    assert validate({"window_handle": "not-a-number"}, schema)
+
+
 class _Ctx:
     cancel_event = None
     session_id = "s"

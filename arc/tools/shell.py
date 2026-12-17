@@ -503,6 +503,13 @@ _APP_ALIASES = {
     "firefox": "firefox.exe",
     "code": "Code.exe",
     "vscode": "Code.exe",
+    "calc": "calc.exe",
+    "calculator": "calc.exe",
+    "notepad": "notepad.exe",
+    "explorer": "explorer.exe",
+    "paint": "mspaint.exe",
+    "mspaint": "mspaint.exe",
+    "cmd": "cmd.exe",
 }
 
 _OFFICE_ROOTS = (
@@ -543,6 +550,15 @@ def _resolve_launch_target(target: str) -> Path | None:
     which is a product bug, not a model mistake. We therefore also look in the Office
     installation tree, the per-user WindowsApps folder and the Start Menu shortcuts.
     """
+    # Models write "calculator:", "Calculator (Windows)", or '"calc.exe"'. Normalise the
+    # target so a stray colon, quotes or a parenthetical does not become a "not found".
+    cleaned = (target or "").strip().strip("\"'").strip()
+    if "(" in cleaned:
+        cleaned = cleaned.split("(", 1)[0].strip()
+    cleaned = cleaned.rstrip(":").strip()
+    if cleaned:
+        target = cleaned
+
     direct = Path(target)
     if direct.is_file():
         return direct
@@ -558,6 +574,12 @@ def _resolve_launch_target(target: str) -> Path | None:
     executable = _APP_ALIASES.get(stem, name)
     if not executable.lower().endswith(".exe"):
         executable = f"{executable}.exe"
+
+    # The alias may now be on PATH even though the original name was not ("calculator" →
+    # "calc.exe"); check again before walking install trees and shortcuts.
+    on_path = shutil.which(executable)
+    if on_path:
+        return Path(on_path)
 
     for root in _OFFICE_ROOTS:
         if not Path(root).is_dir():
