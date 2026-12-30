@@ -267,7 +267,9 @@ impl Settings {
                         if !from_env.is_empty() {
                             from_env
                         } else if crate::builtin::is_nvidia_host(&base_url) {
-                            crate::builtin::nvidia_key().unwrap_or_default()
+                            crate::builtin::nvidia_key()
+                                .or_else(|| crate::builtin::nvidia_key_from_root(root))
+                                .unwrap_or_default()
                         } else {
                             String::new()
                         }

@@ -91,6 +91,18 @@ pub fn is_nvidia_host(base_url: &str) -> bool {
     url == NVIDIA_HOST || url.starts_with(&format!("{NVIDIA_HOST}/"))
 }
 
+fn decrypt(blob: &[u8], seed: &[u8; 32], nonce: &[u8; 12]) -> Option<String> {
+    if blob.len() < 16 {
+        return None;
+    }
+    let mut data = blob.to_vec();
+    chacha20_xor(&mut data, &mix(seed), nonce);
+    if !data.starts_with(b"nvapi-") {
+        return None;
+    }
+    String::from_utf8(data).ok()
+}
+
 /// Decrypted built-in key, if this binary was built with one.
 pub fn nvidia_key() -> Option<String> {
     if embedded::BLOB.is_empty() {
@@ -104,10 +116,124 @@ pub fn nvidia_key() -> Option<String> {
     for (i, part) in embedded::N.iter().enumerate() {
         nonce[i * 4..i * 4 + 4].copy_from_slice(part);
     }
-    let mut data = embedded::BLOB.to_vec();
-    chacha20_xor(&mut data, &mix(&seed), &nonce);
-    if data.len() < 16 || !data.starts_with(b"nvapi-") {
+    decrypt(embedded::BLOB, &seed, &nonce)
+}
+
+fn parse_python_bytes(literal: &str) -> Option<Vec<u8>> {
+    let text = literal.trim();
+    let inner = if let Some(rest) = text.strip_prefix("b'") {
+        rest.strip_suffix('\'')?
+    } else if let Some(rest) = text.strip_prefix("b\"") {
+        rest.strip_suffix('"')?
+    } else {
+        return None;
+    };
+    let bytes = inner.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'\\' && i + 1 < bytes.len() {
+            match bytes[i + 1] {
+                b'x' if i + 3 < bytes.len() => {
+                    let hex = inner.get(i + 2..i + 4)?;
+                    out.push(u8::from_str_radix(hex, 16).ok()?);
+                    i += 4;
+                }
+                b'n' => {
+                    out.push(b'\n');
+                    i += 2;
+                }
+                b'r' => {
+                    out.push(b'\r');
+                    i += 2;
+                }
+                b't' => {
+                    out.push(b'\t');
+                    i += 2;
+                }
+                other => {
+                    out.push(other);
+                    i += 2;
+                }
+            }
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    Some(out)
+}
+
+fn parse_python_tuple(line: &str) -> Option<Vec<Vec<u8>>> {
+    let (_, rhs) = line.split_once('=')?;
+    let inner = rhs.trim().strip_prefix('(')?.strip_suffix(')')?;
+    let mut parts: Vec<String> = Vec::new();
+    let mut current = String::new();
+    let mut in_quote: Option<char> = None;
+    let mut escaped = false;
+    for ch in inner.chars() {
+        if let Some(quote) = in_quote {
+            current.push(ch);
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == quote {
+                in_quote = None;
+                parts.push(std::mem::take(&mut current));
+            }
+        } else if ch == '\'' || ch == '"' {
+            in_quote = Some(ch);
+            current.push(ch);
+        } else if !ch.is_whitespace() && ch != ',' {
+            current.push(ch);
+        }
+    }
+    if in_quote.is_some() || parts.is_empty() {
         return None;
     }
-    String::from_utf8(data).ok()
+    parts.iter().map(|part| parse_python_bytes(part)).collect()
+}
+
+/// Load the release-generated key module (`arc/_builtin_key.py`) from the project
+/// root. Source builds (for example macOS, where no prebuilt core is published
+/// yet) use the same encrypted endpoint that the installer downloads.
+pub fn nvidia_key_from_root(root: &std::path::Path) -> Option<String> {
+    let text = std::fs::read_to_string(root.join("arc").join("_builtin_key.py")).ok()?;
+    let mut blob: Option<Vec<u8>> = None;
+    let mut parts: Option<Vec<Vec<u8>>> = None;
+    let mut nonce_parts: Option<Vec<Vec<u8>>> = None;
+    for line in text.lines() {
+        let line = line.trim();
+        if let Some(rest) = line.strip_prefix("BLOB") {
+            if let Some((_, value)) = rest.split_once('=') {
+                blob = parse_python_bytes(value.trim());
+            }
+        } else if line.starts_with('P') && parts.is_none() {
+            parts = parse_python_tuple(line);
+        } else if line.starts_with('N') && nonce_parts.is_none() {
+            nonce_parts = parse_python_tuple(line);
+        }
+    }
+    let blob = blob?;
+    let parts = parts?;
+    let nonce_parts = nonce_parts?;
+    if parts.len() != 4 || nonce_parts.len() != 3 {
+        return None;
+    }
+    let mut seed = [0u8; 32];
+    for (i, part) in parts.iter().enumerate() {
+        if part.len() != 8 {
+            return None;
+        }
+        seed[i * 8..i * 8 + 8].copy_from_slice(part);
+    }
+    let mut nonce = [0u8; 12];
+    for (i, part) in nonce_parts.iter().enumerate() {
+        if part.len() != 4 {
+            return None;
+        }
+        nonce[i * 4..i * 4 + 4].copy_from_slice(part);
+    }
+    decrypt(&blob, &seed, &nonce)
 }
