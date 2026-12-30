@@ -12,6 +12,7 @@
 - ⚡ **Native Rust core is the default engine** — `arc-rs/` (axum + tokio + reqwest + rusqlite, ~8,200 lines) speaks the same HTTP / WebSocket API and the same SQLite file as the Python kernel, so the UI and every saved session just work. 42 tools, native tool-calling loop, SSE streaming with `reasoning_content`, tool-call previews, automatic model fallback and a full mission trace.
 - 🐧 **Linux is a first-class citizen** — `shell_run` runs `bash` (falling back to `sh`), processes come from `ps` / `kill`, `app_launch` uses `xdg-open`, clipboard uses `wl-copy` / `xclip` / `xsel`, screenshots use `gnome-screenshot` / `scrot` / `grim` / ImageMagick `import`, browser discovery finds Chrome / Chromium / Edge / Brave on every OS, the system prompt reports the real OS and shell, and TLS is rustls (no OpenSSL headers needed to build). Built and exercised on **Ubuntu 24.04**.
 - 🧠 **Live thinking, everywhere** — the core streams `agent.status` events the moment anything changes, so from the first second of every new chat the Thinking panel shows what the agent is really doing: connecting to the model, sending the 42 tools, waiting for the first token (live wave, model chip, elapsed timer, progress pills), thinking as the reasoning streams, preparing a tool call, running a tool, writing the answer, or falling back to the next model. Reasoning streams token by token, a tool call appears the moment it is being formed, narration folds into the same thought flow, and the answer streams right below it.
+- 🚀 **Ultra 550B leads, Super VL sees** — after benchmarking all 33 models on the NVIDIA account, `nvidia/nemotron-3-ultra-550b-a55b` is the lead brain for reasoning, coding and fast steps (1.1 s Persian chat, 1.2 s correct Python, 2.2 s after a tool result, reasoning streamed live with `reasoning_effort: "high"`, 1.9 s end-to-end on the real 42-tool payload) and `nvidia/nemotron-3.5-super-vl-120b-a12b` stays first for vision and deep thinking. `shell_run` can no longer freeze a turn when a command leaves a background child holding the pipes: a detached `cmd /c start …` froze a turn for 19 minutes before; now it returns in 1.4 s and the turn finishes.
 - 🎨 **UI v3 — "Liquid Obsidian"** — Vazirmatn bundled (no CDN), RTL-first Persian + English mirror, breathing Thinking panel, double-arc orb, sheen sweep, glowing live thought, phase pills, streaming caret, `prefers-reduced-motion` support.
 - 🛠 **42 real tools** — files, bash / PowerShell, processes, clipboard, web, a real Chrome / Edge / Chromium driven over CDP, screenshots, vision questions, git, tests, long-term memory.
 - 🔐 **Least privilege** — high-risk tools (shell, delete, kill, clipboard read, JS eval…) pause for an explicit human approval the agent can never grant itself.
@@ -23,25 +24,25 @@
 
 | Package | Size | SHA-256 |
 | --- | --- | --- |
-| [`arc-core-windows-x64.exe`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-core-windows-x64.exe) — prebuilt native core for Windows | 8.7 MB | `fafa964d…0446fbe5` |
-| [`arc-core-linux-x64`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-core-linux-x64) — prebuilt native core for Linux x86-64 (glibc ≥ 2.31) | 7.7 MB | `a6ffb4fd…c8f6e14a` |
+| [`arc-core-windows-x64.exe`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-core-windows-x64.exe) — prebuilt native core for Windows | 8.7 MB | `7b19a020…c2a1ab07` |
+| [`arc-core-linux-x64`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-core-linux-x64) — prebuilt native core for Linux x86-64 (glibc ≥ 2.31) | 7.7 MB | `6c8ad320…fe3c658f` |
 | [`install.ps1`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/install.ps1) — Windows one-command installer | 6 KB | `573835d3…3ccce04c` |
 | [`install.sh`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/install.sh) — Linux / macOS one-command installer | 13 KB | `e987ebac…9f6cbc92` |
-| [`arc-beta-0.11-source.tar.gz`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-beta-0.11-source.tar.gz) — full source + prebuilt UI | 2.4 MB | `d41556fe…d47cf6f8` |
-| [`arc-beta-0.11-source.zip`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-beta-0.11-source.zip) — full source + prebuilt UI | 2.4 MB | `d1e2674b…19bf06f6` |
-| [`arc_kernel-0.11.0b1-py3-none-any.whl`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc_kernel-0.11.0b1-py3-none-any.whl) — Python kernel wheel | 347 KB | `3bcf1e23…5c605476` |
+| [`arc-beta-0.11-source.tar.gz`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-beta-0.11-source.tar.gz) — full source + prebuilt UI | 2.4 MB | `bdb53395…eb5ec5e0` |
+| [`arc-beta-0.11-source.zip`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-beta-0.11-source.zip) — full source + prebuilt UI | 2.5 MB | `060732dd…a229c866` |
+| [`arc_kernel-0.11.0b1-py3-none-any.whl`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc_kernel-0.11.0b1-py3-none-any.whl) — Python kernel wheel | 348 KB | `4444fac2…98469621` |
 | [`arc-builtin-key.py`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-builtin-key.py) — encrypted built-in endpoint for the Python fallback (fetched automatically by the installers) | 1 KB | `40417fd2…b4b07612` |
 
 <details>
 <summary>Full checksums</summary>
 
 ```text
-d41556fea010f4809d07255cc964e3753160d3edae38fd9fba2a4063d47cf6f8  arc-beta-0.11-source.tar.gz
-d1e2674bfd4791403a2ba64c1936534173cd83ac8a2b23fd52866bd919bf06f6  arc-beta-0.11-source.zip
+bdb533959ec4a401766925d35f6ff8d0bb1d3217163b0b56ac726bd0eb5ec5e0  arc-beta-0.11-source.tar.gz
+060732dd6a73ad4732fd7aabf6b8e040697761221bbc8d8f0e7429bca229c866  arc-beta-0.11-source.zip
 40417fd20e10a03378e1c01d968dc2a26b5bac28f59b32093a9aa72ab4b07612  arc-builtin-key.py
-a6ffb4fd8165d271aff2f752472c3a5ed7eaa1c100095892a5c86bc8c8f6e14a  arc-core-linux-x64
-fafa964dc81057e884affbc14e8b261fb37dab4287be1292b696805d0446fbe5  arc-core-windows-x64.exe
-3bcf1e23cab6c36876d5ee99804ca266f8966657dfbbc948e4b11d605c605476  arc_kernel-0.11.0b1-py3-none-any.whl
+6c8ad3207697fd7df68496ffb8887ee41279da6594c05865c316040bfe3c658f  arc-core-linux-x64
+7b19a02042a84434059999e69d55ff28bfb2196f058860abca6781f1c2a1ab07  arc-core-windows-x64.exe
+4444fac26e11bfdccc8188ce11635bd8197cef67a522b7bb1f73a29698469621  arc_kernel-0.11.0b1-py3-none-any.whl
 573835d3f405b0b5f0c95b50bc2a2be490605728bd16bfafbe75db983ccce04c  install.ps1
 e987ebac162cbf7cf88251b616e80359a01cdec1a0661cddf34dd5bf9f6cbc92  install.sh
 ```
@@ -99,6 +100,7 @@ Then open **http://127.0.0.1:8760/ui/** — the official build is ready to chat 
 - ⚡ **هسته‌ی بومی Rust موتور پیش‌فرض است** — `arc-rs/` (axum + tokio + reqwest + rusqlite، حدود ۸٬۲۰۰ خط) همان API وب‌سوکت و همان فایل SQLite هسته‌ی پایتون را دارد، پس UI و همه‌ی گفتگوهای ذخیره‌شده بدون تغییر کار می‌کنند. ۴۲ ابزار، حلقه‌ی native tool-calling، استریم SSE با `reasoning_content`، پیش‌نمایش تصمیم ابزار، جایگزینی خودکار مدل و trace کامل ماموریت.
 - 🐧 **لینوکس شهروند درجه‌یک** — `shell_run` با `bash` (و در نبودش `sh`)، پردازه‌ها با `ps` / `kill`، باز کردن با `xdg-open`، کلیپ‌بورد با `wl-copy` / `xclip` / `xsel`، اسکرین‌شات با `gnome-screenshot` / `scrot` / `grim` / `import`، پیدا کردن Chrome / Chromium / Edge / Brave روی هر سیستم‌عامل، گزارش سیستم‌عامل و شل واقعی در پرامپت، و TLS با rustls (بدون نیاز به هدرهای OpenSSL). روی **Ubuntu 24.04** ساخته و تست شد.
 - 🧠 **فکر کردن زنده** — هسته از همان لحظه‌ی ارسال رویدادهای `agent.status` را می‌فرستد، پس از اولین ثانیه‌ی هر چت جدید پنل Thinking نشان می‌دهد عامل واقعاً چه کار می‌کند: اتصال به مدل، ارسال ۴۲ ابزار، انتظار اولین توکن (موج زنده، چیپ مدل، شمارنده‌ی زمان و مراحل پیشرفت)، اندیشیدن همراه با استریم reasoning، آماده‌سازی ابزار، اجرای ابزار، نوشتن پاسخ یا رفتن به مدل بعدی. استدلال توکن‌به‌توکن استریم می‌شود، تصمیم ابزار همان لحظه‌ی شکل‌گیری ظاهر می‌شود و جواب زیرش استریم می‌شود.
+- 🚀 **اولترا ۵۵۰B اول، سوپر VL چشم** — بعد از سنجیدن هر ۳۳ مدل اکانت NVIDIA، حالا `nvidia/nemotron-3-ultra-550b-a55b` مغز اصلی استدلال، کدنویسی و گام‌های سریع است (چت فارسی ۱٫۱ ثانیه، کد پایتون درست ۱٫۲ ثانیه، جواب بعد از نتیجه‌ی ابزار ۲٫۲ ثانیه، استریم زنده‌ی فکر با `reasoning_effort: "high"`، و ۱٫۹ ثانیه از اول تا آخر روی payload واقعی ۴۲ ابزاره) و `nvidia/nemotron-3.5-super-vl-120b-a12b` برای بینایی و استدلال عمیق اول می‌ماند. ابزار `shell_run` دیگر وقتی یک دستور فرزند پس‌زمینه‌ای جا می‌گذارد نوبت را قفل نمی‌کند: `cmd /c start …` قبلاً یک نوبت را ۱۹ دقیقه معلق کرده بود؛ حالا در ۱٫۴ ثانیه برمی‌گردد و نوبت تمام می‌شود.
 - 🎨 **رابط کاربری v3** — فونت وزیرمتن bundle شده، فارسی RTL + انگلیسی، پنل Thinking نفس‌کش، orb دوکمانه، نوار نور، فکر زنده‌ی درخشان، کرسر استریم و پشتیبانی از `prefers-reduced-motion`.
 - 🛠 **۴۲ ابزار واقعی** — فایل، bash / PowerShell، پردازه‌ها، کلیپ‌بورد، وب، مرورگر واقعی Chrome / Edge / Chromium روی CDP، اسکرین‌شات، بینایی، گیت، تست و حافظه‌ی بلندمدت.
 - 🔐 **کمترین دسترسی** — ابزارهای پرخطر کارت تأیید انسانی می‌دهند.
@@ -110,25 +112,25 @@ Then open **http://127.0.0.1:8760/ui/** — the official build is ready to chat 
 
 | بسته | حجم | SHA-256 |
 | --- | --- | --- |
-| [`arc-core-windows-x64.exe`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-core-windows-x64.exe) | 8.7 MB | `fafa964d…0446fbe5` |
-| [`arc-core-linux-x64`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-core-linux-x64) | 7.7 MB | `a6ffb4fd…c8f6e14a` |
+| [`arc-core-windows-x64.exe`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-core-windows-x64.exe) | 8.7 MB | `7b19a020…c2a1ab07` |
+| [`arc-core-linux-x64`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-core-linux-x64) | 7.7 MB | `6c8ad320…fe3c658f` |
 | [`install.ps1`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/install.ps1) | 6 KB | `573835d3…3ccce04c` |
 | [`install.sh`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/install.sh) | 13 KB | `e987ebac…9f6cbc92` |
-| [`arc-beta-0.11-source.tar.gz`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-beta-0.11-source.tar.gz) | 2.4 MB | `d41556fe…d47cf6f8` |
-| [`arc-beta-0.11-source.zip`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-beta-0.11-source.zip) | 2.4 MB | `d1e2674b…19bf06f6` |
-| [`arc_kernel-0.11.0b1-py3-none-any.whl`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc_kernel-0.11.0b1-py3-none-any.whl) | 347 KB | `3bcf1e23…5c605476` |
+| [`arc-beta-0.11-source.tar.gz`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-beta-0.11-source.tar.gz) | 2.4 MB | `bdb53395…eb5ec5e0` |
+| [`arc-beta-0.11-source.zip`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-beta-0.11-source.zip) | 2.5 MB | `060732dd…a229c866` |
+| [`arc_kernel-0.11.0b1-py3-none-any.whl`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc_kernel-0.11.0b1-py3-none-any.whl) | 348 KB | `4444fac2…98469621` |
 | [`arc-builtin-key.py`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-builtin-key.py) | 1 KB | `40417fd2…b4b07612` |
 
 <details>
 <summary>چک‌سام کامل</summary>
 
 ```text
-d41556fea010f4809d07255cc964e3753160d3edae38fd9fba2a4063d47cf6f8  arc-beta-0.11-source.tar.gz
-d1e2674bfd4791403a2ba64c1936534173cd83ac8a2b23fd52866bd919bf06f6  arc-beta-0.11-source.zip
+bdb533959ec4a401766925d35f6ff8d0bb1d3217163b0b56ac726bd0eb5ec5e0  arc-beta-0.11-source.tar.gz
+060732dd6a73ad4732fd7aabf6b8e040697761221bbc8d8f0e7429bca229c866  arc-beta-0.11-source.zip
 40417fd20e10a03378e1c01d968dc2a26b5bac28f59b32093a9aa72ab4b07612  arc-builtin-key.py
-a6ffb4fd8165d271aff2f752472c3a5ed7eaa1c100095892a5c86bc8c8f6e14a  arc-core-linux-x64
-fafa964dc81057e884affbc14e8b261fb37dab4287be1292b696805d0446fbe5  arc-core-windows-x64.exe
-3bcf1e23cab6c36876d5ee99804ca266f8966657dfbbc948e4b11d605c605476  arc_kernel-0.11.0b1-py3-none-any.whl
+6c8ad3207697fd7df68496ffb8887ee41279da6594c05865c316040bfe3c658f  arc-core-linux-x64
+7b19a02042a84434059999e69d55ff28bfb2196f058860abca6781f1c2a1ab07  arc-core-windows-x64.exe
+4444fac26e11bfdccc8188ce11635bd8197cef67a522b7bb1f73a29698469621  arc_kernel-0.11.0b1-py3-none-any.whl
 573835d3f405b0b5f0c95b50bc2a2be490605728bd16bfafbe75db983ccce04c  install.ps1
 e987ebac162cbf7cf88251b616e80359a01cdec1a0661cddf34dd5bf9f6cbc92  install.sh
 ```
