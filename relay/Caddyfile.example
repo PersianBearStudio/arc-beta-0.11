@@ -1,0 +1,14 @@
+# Put HTTPS in front of the A.R.C relay with Caddy (automatic Let's Encrypt certificates).
+#
+#   sudo apt install caddy        # or: https://caddyserver.com/docs/install
+#   sudo cp relay/Caddyfile.example /etc/caddy/Caddyfile   # then replace the domain below
+#   sudo systemctl reload caddy
+#
+# Then use https://relay.your-domain.com as the relay URL in configure_relay.py.
+
+relay.your-domain.com {
+    encode zstd gzip
+    reverse_proxy 127.0.0.1:8787 {
+        flush_interval -1
+    }
+}

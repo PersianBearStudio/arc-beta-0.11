@@ -56,6 +56,28 @@ git push
 Tune the limits in `relay/cloudflare/wrangler.toml` → `[vars]` (`RATE_PER_MIN`, `DAILY_PER_IP`,
 `DAILY_GLOBAL`). Without the KV binding the relay still checks the token, it just skips the limits.
 
+## Option C — one command on a Linux server (VPS)
+
+No Cloudflare account needed — any Linux box with a public IP works. The script installs the
+relay into `~/arc-relay`, generates a client token, keeps the NVIDIA key in a `600` env file and
+registers a systemd service (or starts it with `nohup` when systemd is unavailable):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/PersianBearStudio/arc-beta-0.11/main/scripts/install-relay.sh | bash
+```
+
+If `NVIDIA_API_KEY` is not already in the environment (or in `~/arc/.env`), export it first:
+
+```bash
+export NVIDIA_API_KEY=nvapi-...
+curl -fsSL https://raw.githubusercontent.com/PersianBearStudio/arc-beta-0.11/main/scripts/install-relay.sh | bash
+```
+
+It prints the relay URL, the generated client token, the `configure_relay.py` command to run on
+your A.R.C machine, and how to manage the service. Options: `--port 8787`, `--token <token>`,
+`--no-systemd`, `--uninstall`. Open the port in your firewall (`sudo ufw allow 8787/tcp`) and put
+HTTPS in front of it with Caddy (`relay/Caddyfile.example`) for a production URL.
+
 ## Option B — your own server (Docker)
 
 ```bash
@@ -167,6 +189,28 @@ npx wrangler deploy                         # آدرس https://arc-relay.<subdom
 python scripts/configure_relay.py --url https://arc-relay.<subdomain>.workers.dev --token <همان ARC_CLIENT_TOKEN>
 git add config/arc.toml && git commit -m "config: route through the A.R.C relay" && git push
 ```
+
+### راه‌اندازی با یک دستور روی سرور لینوکسی (VPS) — بدون نیاز به حساب Cloudflare
+
+هر سرور لینوکسی با IP عمومی کافی است. این اسکریپت رله را در `~/arc-relay` نصب می‌کند، یک توکن
+کلاینت می‌سازد، کلید NVIDIA را در یک فایل env با دسترسی `600` نگه می‌دارد و سرویس systemd ثبت
+می‌کند (اگر systemd نبود با `nohup` اجرا می‌شود):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/PersianBearStudio/arc-beta-0.11/main/scripts/install-relay.sh | bash
+```
+
+اگر `NVIDIA_API_KEY` در محیط (یا در `~/arc/.env`) نیست، اول export کن:
+
+```bash
+export NVIDIA_API_KEY=nvapi-...
+curl -fsSL https://raw.githubusercontent.com/PersianBearStudio/arc-beta-0.11/main/scripts/install-relay.sh | bash
+```
+
+در پایان، آدرس رله، توکن کلاینت، دستور `configure_relay.py` برای اجرا روی دستگاه A.R.C و
+دستورهای مدیریت سرویس را چاپ می‌کند. گزینه‌ها: `--port 8787`، `--token <token>`،
+`--no-systemd`، `--uninstall`. پورت را در فایروال باز کن (`sudo ufw allow 8787/tcp`) و برای
+آدرس نهایی HTTPS را با Caddy جلوی آن بگذار (`relay/Caddyfile.example`).
 
 ### راه‌اندازی روی سرور خودتان (Docker)
 
