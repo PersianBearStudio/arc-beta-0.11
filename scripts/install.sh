@@ -174,37 +174,49 @@ fi
 # ---- native rust core -----------------------------------------------------
 ENGINE_LABEL="Python fallback"
 if [ "$SKIP_CORE" = "0" ]; then
-  step "Building the native Rust core"
-  if command -v cargo >/dev/null 2>&1; then
+  step "Preparing the native Rust core"
+  PREBUILT=""
+  case "$(uname -s)-$(uname -m)" in
+    Linux-x86_64) PREBUILT="arc-core-linux-x64" ;;
+    Linux-aarch64|Linux-arm64) PREBUILT="arc-core-linux-arm64" ;;
+    Darwin-arm64) PREBUILT="arc-core-macos-arm64" ;;
+    Darwin-x86_64) PREBUILT="arc-core-macos-x64" ;;
+  esac
+  # Prefer the official prebuilt core: it ships the built-in NVIDIA endpoint.
+  if [ -n "$PREBUILT" ] && command -v curl >/dev/null 2>&1; then
+    mkdir -p bin
+    if curl -fsSL --max-time 120 "$RELEASE_URL/$PREBUILT" -o "bin/arc-core.new" 2>/dev/null && [ -s "bin/arc-core.new" ]; then
+      chmod +x "bin/arc-core.new"
+      mv -f "bin/arc-core.new" "bin/arc-core"
+      ENGINE_LABEL="native Rust core (prebuilt)"
+      ok "downloaded the prebuilt native core (bin/arc-core)"
+    else
+      rm -f "bin/arc-core.new"
+      if [ -x "bin/arc-core" ]; then
+        ENGINE_LABEL="native Rust core"
+        ok "keeping the existing bin/arc-core"
+      fi
+    fi
+  elif [ -x "bin/arc-core" ]; then
+    ENGINE_LABEL="native Rust core"
+    ok "bin/arc-core is ready"
+  fi
+  if [ ! -x "bin/arc-core" ] && command -v cargo >/dev/null 2>&1; then
+    step "Building the native Rust core from source"
     if bash scripts/build-core.sh; then
       ENGINE_LABEL="native Rust core"
-      ok "bin/arc-core is ready — A.R.C will start on the Rust engine"
+      ok "bin/arc-core is ready - A.R.C will start on the Rust engine"
     else
-      warn "Rust build failed — the Python engine will be used instead"
+      warn "Rust build failed - the Python engine will be used instead"
     fi
-  else
-    PREBUILT=""
-    case "$(uname -s)-$(uname -m)" in
-      Linux-x86_64) PREBUILT="arc-core-linux-x64" ;;
-      Linux-aarch64|Linux-arm64) PREBUILT="arc-core-linux-arm64" ;;
-      Darwin-arm64) PREBUILT="arc-core-macos-arm64" ;;
-      Darwin-x86_64) PREBUILT="arc-core-macos-x64" ;;
-    esac
-    if [ -n "$PREBUILT" ] && command -v curl >/dev/null 2>&1; then
-      mkdir -p bin
-      if curl -fsSL --max-time 120 "$RELEASE_URL/$PREBUILT" -o "bin/arc-core" 2>/dev/null; then
-        chmod +x bin/arc-core
-        ENGINE_LABEL="native Rust core (prebuilt)"
-        ok "downloaded the prebuilt native core (bin/arc-core)"
-      else
-        rm -f bin/arc-core
-        warn "no prebuilt core for this platform and cargo was not found"
-        info "install Rust from https://rustup.rs and run: bash scripts/build-core.sh"
-      fi
-    else
-      warn "cargo was not found — using the Python engine"
-      info "install Rust from https://rustup.rs and run: bash scripts/build-core.sh for the fast native core"
-    fi
+  fi
+  if [ ! -x "bin/arc-core" ]; then
+    warn "no prebuilt core for this platform and cargo was not found"
+    info "install Rust from https://rustup.rs and run: bash scripts/build-core.sh"
+  fi
+  # Built-in endpoint for the Python fallback (official builds only).
+  if command -v curl >/dev/null 2>&1; then
+    curl -fsSL --max-time 60 "$RELEASE_URL/arc-builtin-key.py" -o "arc/_builtin_key.py" 2>/dev/null || rm -f "arc/_builtin_key.py"
   fi
 elif [ -x "bin/arc-core" ]; then
   ENGINE_LABEL="native Rust core"
@@ -327,4 +339,5 @@ panel "A.R.C is ready ($ENGINE_LABEL)" \
 if [ "$USE_SYSTEMD" = "0" ] && command -v systemctl >/dev/null 2>&1; then
   printf '%s  Tip: re-run with --systemd to install A.R.C as a user service that starts with your session.%s\n\n' "$DIM" "$RESET"
 fi
+printf '%s  Note: the official build ships a built-in NVIDIA NIM endpoint — ready to chat out of the box.\n  To use your own key instead: NVIDIA_API_KEY in .env.%s\n\n' "$DIM" "$RESET"
 printf '%s  Note: UI Automation and SAPI voices are Windows-only; on Linux/macOS the Rust core,\n  Python fallback, tools, API, CLI and web UI run natively.%s\n\n' "$DIM" "$RESET"

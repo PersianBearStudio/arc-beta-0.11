@@ -254,12 +254,23 @@ impl Settings {
                     let v = s(item.get("api_key_env"));
                     if v.is_empty() { format!("{}_API_KEY", id.to_uppercase()) } else { v }
                 };
+                let base_url = {
+                    let base = s(item.get("base_url"));
+                    base.trim_end_matches('/').to_string()
+                };
                 let api_key = {
                     let direct = s(item.get("api_key"));
                     if !direct.is_empty() {
                         direct
                     } else {
-                        env(&api_key_env).unwrap_or_default()
+                        let from_env = env(&api_key_env).unwrap_or_default();
+                        if !from_env.is_empty() {
+                            from_env
+                        } else if crate::builtin::is_nvidia_host(&base_url) {
+                            crate::builtin::nvidia_key().unwrap_or_default()
+                        } else {
+                            String::new()
+                        }
                     }
                 };
                 providers.push(ProviderCfg {
@@ -269,10 +280,7 @@ impl Settings {
                         if label.is_empty() { s(item.get("id")) } else { label }
                     },
                     kind: s(item.get("kind")),
-                    base_url: {
-                        let base = s(item.get("base_url"));
-                        base.trim_end_matches('/').to_string()
-                    },
+                    base_url,
                     api_key,
                     api_key_env,
                     timeout_s: f(item.get("timeout_s"), 300.0),

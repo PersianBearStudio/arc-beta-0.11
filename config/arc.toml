@@ -30,6 +30,9 @@ default_role = "reasoning"
 #
 # The key is NEVER stored here. It is read from NVIDIA_API_KEY in the environment,
 # or from local secret storage (`arc secrets set nvidia`, Windows DPAPI).
+# Official release builds also ship a built-in endpoint inside the native core
+# (encrypted at build time, applied only to https://integrate.api.nvidia.com), so
+# the app works out of the box; source builds keep using the sources above.
 # -----------------------------------------------------------------------------
 [[providers]]
 id = "nvidia"

@@ -2,6 +2,7 @@
 
 mod agent;
 mod approvals;
+mod builtin;
 mod bus;
 mod config;
 mod db;

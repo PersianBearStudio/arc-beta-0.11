@@ -250,6 +250,8 @@ The desktop shell launches `bin\arc-core.exe` (or the Python kernel if it is mis
 
 ### Configure your model
 
+> **Official builds work out of the box.** The prebuilt native core (and the Python kernel wheel) downloaded by the installers carry a built-in, encrypted NVIDIA NIM endpoint — no key to enter. It never appears in this repository, `config/arc.toml`, `.env`, the UI or the logs, and it is only ever sent to `https://integrate.api.nvidia.com`. Source builds have no built-in endpoint and use the steps below.
+
 A.R.C talks to any OpenAI-compatible endpoint. The default config targets NVIDIA NIM.
 
 ```bash
@@ -280,9 +282,9 @@ vision    = ["nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"]
 
 `reasoning_effort = "high"` on a model is what makes it stream its thinking live — with `"none"` the same model answers instantly but sends no `reasoning_content`, and the Thinking panel has nothing to show.
 
-#### Shared relay — let everyone use your key without exposing it
+#### Optional: self-hosted relay — keep the real key on a server you control
 
-Never commit `NVIDIA_API_KEY` to the repo or bake it into the app: anything shipped to a client can be read out of it. Instead, A.R.C ships a tiny **relay** (`relay/`) that keeps the real key on a server you control and gives the app only a public, revocable client token:
+Official builds already reach NVIDIA NIM through the built-in endpoint encrypted into the native core. If you would rather keep the real key off client machines entirely, A.R.C ships a tiny **relay** (`relay/`) that holds `NVIDIA_API_KEY` on a server you control and gives the app only a public, revocable client token:
 
 ```mermaid
 flowchart LR
@@ -292,7 +294,6 @@ flowchart LR
 
 - Deploy it on **Cloudflare Workers** (free) or your own server with Docker — see [`relay/README.md`](relay/README.md) for the exact commands.
 - No Cloudflare account? On any Linux server with a public IP, one command installs it as a service: `curl -fsSL https://raw.githubusercontent.com/PersianBearStudio/arc-beta-0.11/main/scripts/install-relay.sh | bash` (prints the relay URL and client token; add `relay/Caddyfile.example` for HTTPS).
-- Or host it on your own Windows PC and publish it with Tailscale Funnel: `scripts\start-relay.ps1` + `tailscale funnel --bg 8787` (see `relay/README.md` → Option D).
 - Point the app at it: `python scripts/configure_relay.py --url https://arc-relay.<you>.workers.dev --token <client-token>` and commit `config/arc.toml`. It adds an `arc` provider and appends it to `[routing]` as a fallback.
 - Anyone who brings their own `NVIDIA_API_KEY` keeps talking to NVIDIA directly; everyone else automatically falls through to the relay (providers without a key are skipped).
 
@@ -611,6 +612,8 @@ npm install
 
 ### پیکربندی مدل
 
+> **نسخه‌ی رسمی بدون تنظیم کار می‌کند.** هسته‌ی بومی از پیش ساخته‌شده (و wheel هسته‌ی پایتون) که نصب‌کننده‌ها دانلود می‌کنند یک endpoint داخلی NVIDIA NIM رمزشده را همراه دارند — نیازی به وارد کردن کلید نیست. این کلید هرگز در این ریپو، `config/arc.toml`، `.env`، UI یا لاگ‌ها ظاهر نمی‌شود و فقط به `https://integrate.api.nvidia.com` فرستاده می‌شود. بیلد از سورس endpoint داخلی ندارد و از راه‌های زیر استفاده می‌کند.
+
 A.R.C با هر endpoint سازگار با OpenAI حرف می‌زند. پیکربندی پیش‌فرض روی NVIDIA NIM است.
 
 ```bash
@@ -641,13 +644,12 @@ vision    = ["nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"]
 
 `reasoning_effort = "high"` روی یک مدل همان چیزی است که باعث می‌شود فکر کردنش را زنده استریم کند؛ با `"none"` همان مدل فوری جواب می‌دهد ولی `reasoning_content` نمی‌فرستد و پنل Thinking چیزی برای نشان دادن ندارد.
 
-#### رله‌ی مشترک — استفاده‌ی همه از کلید شما بدون افشای آن
+#### اختیاری: رله‌ی self-hosted — نگه‌داشتن کلید واقعی روی سرور خودتان
 
-`NVIDIA_API_KEY` را هرگز در ریپو commit نکنید و داخل اپ قرار ندهید؛ هر چیزی که به کلاینت برسد قابل استخراج است. به‌جایش A.R.C یک **رله**ی کوچک (`relay/`) دارد که کلید واقعی را روی سرور تحت کنترل شما نگه می‌دارد و به اپ فقط یک توکن عمومی و قابل‌ابطال می‌دهد:
+نسخه‌ی رسمی همین حالا از طریق endpoint داخلیِ رمزشده در هسته‌ی بومی به NVIDIA NIM وصل می‌شود. اگر می‌خواهید کلید واقعی اصلاً روی دستگاه کاربران نباشد، A.R.C یک **رله**ی کوچک (`relay/`) دارد که `NVIDIA_API_KEY` را روی سرور تحت کنترل شما نگه می‌دارد و به اپ فقط یک توکن عمومی و قابل‌ابطال می‌دهد:
 
 - روی **Cloudflare Workers** (رایگان) یا سرور خودتان با Docker بالا بیاورید — دستورهای دقیق در [`relay/README.md`](relay/README.md).
 - حساب Cloudflare نداری؟ روی هر سرور لینوکسی با IP عمومی، یک دستور آن را به‌صورت سرویس نصب می‌کند: `curl -fsSL https://raw.githubusercontent.com/PersianBearStudio/arc-beta-0.11/main/scripts/install-relay.sh | bash` (آدرس رله و توکن کلاینت را چاپ می‌کند؛ برای HTTPS از `relay/Caddyfile.example` استفاده کن).
-- یا رله را روی همین کامپیوتر ویندوزی اجرا و با Tailscale Funnel عمومی کن: `scripts\start-relay.ps1` + `tailscale funnel --bg 8787` (بخش Option D در `relay/README.md`).
 - اپ را به آن وصل کنید: `python scripts/configure_relay.py --url https://arc-relay.<you>.workers.dev --token <client-token>` و `config/arc.toml` را commit کنید. این اسکریپت یک provider با شناسه‌ی `arc` اضافه می‌کند و آن را به‌عنوان fallback در `[routing]` می‌گذارد.
 - هر کس کلید `NVIDIA_API_KEY` خودش را داشته باشد مستقیم با NVIDIA حرف می‌زند؛ بقیه خودکار به رله می‌روند (provider بدون کلید رد می‌شود).
 

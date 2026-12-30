@@ -114,7 +114,17 @@ class ProviderConfig(BaseModel):
                     return stored
             except Exception:  # noqa: BLE001 - never fail resolution on the vault
                 pass
-        return self.api_key.strip()
+        literal = self.api_key.strip()
+        if literal:
+            return literal
+        try:
+            from arc._builtin import builtin_nvidia_key, is_nvidia_host
+
+            if is_nvidia_host(self.base_url):
+                return builtin_nvidia_key()
+        except Exception:  # noqa: BLE001 - built-in credentials are optional
+            pass
+        return ""
 
     def model_by_id(self, model_id: str) -> ModelConfig | None:
         for m in self.models:

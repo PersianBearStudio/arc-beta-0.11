@@ -15,33 +15,35 @@
 - 🎨 **UI v3 — "Liquid Obsidian"** — Vazirmatn bundled (no CDN), RTL-first Persian + English mirror, breathing Thinking panel, double-arc orb, sheen sweep, glowing live thought, phase pills, streaming caret, `prefers-reduced-motion` support.
 - 🛠 **42 real tools** — files, bash / PowerShell, processes, clipboard, web, a real Chrome / Edge / Chromium driven over CDP, screenshots, vision questions, git, tests, long-term memory.
 - 🔐 **Least privilege** — high-risk tools (shell, delete, kill, clipboard read, JS eval…) pause for an explicit human approval the agent can never grant itself.
-- 🔐 **Share your key safely (relay)** — `relay/` keeps `NVIDIA_API_KEY` server-side (Cloudflare Worker or Docker) and gives the app only a public, revocable client token; No Cloudflare account needed either: `scripts/install-relay.sh` installs the relay as a service on any Linux server in one command. `scripts/configure_relay.py` wires `config/arc.toml` so downloaders work out of the box while the key never leaves the relay.
-- ⬇️ **Installers that feel like a product** — gradient banner, step-by-step progress, native core build (or prebuilt binary download when `cargo` is missing), Linux desktop-helper checks with per-distro hints, optional `--systemd` user service, and `build-core.sh` / `start-server.sh` / `stop-server.sh` mirroring the PowerShell scripts.
+- 🔑 **Works out of the box, key stays out of sight** — the official prebuilt native core and kernel wheel carry a built-in NVIDIA NIM endpoint encrypted at build time (never in the public source, `config/arc.toml`, `.env`, the UI or logs) and only ever sent to `integrate.api.nvidia.com`; install and chat, no key to enter. Source builds read `NVIDIA_API_KEY` from env / DPAPI / `.env`, and the optional `relay/` (Cloudflare Worker, Docker, or one-command `scripts/install-relay.sh` on any Linux server) keeps the real key server-side with a revocable client token if you prefer.
+- ⬇️ **Installers that feel like a product** — gradient banner, step-by-step progress, official prebuilt core downloaded first (falling back to a local Rust build), Linux desktop-helper checks with per-distro hints, optional `--systemd` user service, and `build-core.sh` / `start-server.sh` / `stop-server.sh` mirroring the PowerShell scripts.
 - 🧩 **Two cores, one contract** — the Python kernel (`arc/`) stays as a full fallback (56 tools, voice, durable scheduler, Windows UI Automation, virtual cursor): `-Engine python` / `--engine python`.
 
 ## ⬇️ Download
 
 | Package | Size | SHA-256 |
 | --- | --- | --- |
-| [`arc-core-windows-x64.exe`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-core-windows-x64.exe) — prebuilt native core for Windows | 8.6 MB | `ec656f33…4da10817` |
-| [`arc-core-linux-x64`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-core-linux-x64) — prebuilt native core for Linux x86-64 (glibc ≥ 2.31) | 7.6 MB | `d2d4737f…020a4cbe` |
-| [`install.ps1`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/install.ps1) — Windows one-command installer | 5 KB | `34d9ffa3…ccd81655` |
-| [`install.sh`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/install.sh) — Linux / macOS one-command installer | 13 KB | `cdd2ee7f…91874f3d` |
-| [`arc-beta-0.11-source.tar.gz`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-beta-0.11-source.tar.gz) — full source + prebuilt UI | 2.3 MB | `d39ac27e…7f271af9` |
-| [`arc-beta-0.11-source.zip`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-beta-0.11-source.zip) — full source + prebuilt UI | 2.4 MB | `0d146d47…d12db75a` |
-| [`arc_kernel-0.11.0b1-py3-none-any.whl`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc_kernel-0.11.0b1-py3-none-any.whl) — Python kernel wheel | 343 KB | `1def6055…f2c915a7` |
+| [`arc-core-windows-x64.exe`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-core-windows-x64.exe) — prebuilt native core for Windows | 8.6 MB | `4ee35ad8…ffb19d41` |
+| [`arc-core-linux-x64`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-core-linux-x64) — prebuilt native core for Linux x86-64 (glibc ≥ 2.31) | 7.6 MB | `65e2c618…14b4a107` |
+| [`install.ps1`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/install.ps1) — Windows one-command installer | 6 KB | `573835d3…3ccce04c` |
+| [`install.sh`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/install.sh) — Linux / macOS one-command installer | 13 KB | `e987ebac…9f6cbc92` |
+| [`arc-beta-0.11-source.tar.gz`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-beta-0.11-source.tar.gz) — full source + prebuilt UI | 2.3 MB | `26899f19…72ebb6e3` |
+| [`arc-beta-0.11-source.zip`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-beta-0.11-source.zip) — full source + prebuilt UI | 2.4 MB | `4ff048da…094296e6` |
+| [`arc_kernel-0.11.0b1-py3-none-any.whl`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc_kernel-0.11.0b1-py3-none-any.whl) — Python kernel wheel | 347 KB | `3bcf1e23…5c605476` |
+| [`arc-builtin-key.py`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-builtin-key.py) — encrypted built-in endpoint for the Python fallback (fetched automatically by the installers) | 1 KB | `40417fd2…b4b07612` |
 
 <details>
 <summary>Full checksums</summary>
 
 ```text
-d39ac27ed474fc3027f0d36720287cfe1144d2ad4a24ad73fb0b33367f271af9  arc-beta-0.11-source.tar.gz
-0d146d4725a5409b934b5167e063bbb2fd8ee9c6b44b2fca4e3a8feed12db75a  arc-beta-0.11-source.zip
-d2d4737fd22dd87f9466f97dbfd22c8d3fe07f0e349cc849d080e8bd020a4cbe  arc-core-linux-x64
-ec656f33819513af9a44e6017277ad30c4d1df9627570435c2b00be64da10817  arc-core-windows-x64.exe
-1def60559e6449160479bcc7c0e514087c325814e1ae3b83d88282abf2c915a7  arc_kernel-0.11.0b1-py3-none-any.whl
-34d9ffa3b9c1d3e8f13ecd293f1eea1fa760b3c59cd218088551d5cfccd81655  install.ps1
-cdd2ee7f7d9e6d7f6c1ad5c67fddb8e7d83359b6277a5c591a579f4e91874f3d  install.sh
+26899f19922d87e658a2461b5f2439b01b4a4ce6b7fad27f14821e6272ebb6e3  arc-beta-0.11-source.tar.gz
+4ff048da1734fb7b3e705b09a0b04c2edc9df940b4807f599917a28c094296e6  arc-beta-0.11-source.zip
+40417fd20e10a03378e1c01d968dc2a26b5bac28f59b32093a9aa72ab4b07612  arc-builtin-key.py
+65e2c6188e35ccb8890fb60e4f3d854b551d181b52f2a6f69d8dc3f814b4a107  arc-core-linux-x64
+4ee35ad8efa770b361a8186f28ad19c45478b2893081f3a8b65f2043ffb19d41  arc-core-windows-x64.exe
+3bcf1e23cab6c36876d5ee99804ca266f8966657dfbbc948e4b11d605c605476  arc_kernel-0.11.0b1-py3-none-any.whl
+573835d3f405b0b5f0c95b50bc2a2be490605728bd16bfafbe75db983ccce04c  install.ps1
+e987ebac162cbf7cf88251b616e80359a01cdec1a0661cddf34dd5bf9f6cbc92  install.sh
 ```
 </details>
 
@@ -76,13 +78,13 @@ cd $HOME\arc; .\scripts\start-server.ps1
 
 **macOS** — `xcode-select --install`, then the same `install.sh` one-liner (builds the core from source with Rust; `brew install portaudio` for audio).
 
-Then open **http://127.0.0.1:8760/ui/** and add your model key (`NVIDIA_API_KEY` in `.env`, or `arc secrets set nvidia` on Windows).
+Then open **http://127.0.0.1:8760/ui/** — the official build is ready to chat with the built-in NVIDIA NIM endpoint. Your own key is optional (`NVIDIA_API_KEY` in `.env`, or `arc secrets set nvidia` on Windows).
 
 ## 📌 Notes
 
 - Windows 11 and Ubuntu 24.04 are exercised end-to-end: live chat, file missions, bash / PowerShell shell approval flow, `system_info`, `process_list`, UI served by the Rust core. macOS compiles against the same POSIX branches but was not run in this release.
 - Windows-only features (UI Automation tree, virtual cursor, SAPI voices) report themselves as unavailable on Linux / macOS instead of failing.
-- No keys are bundled. 272 offline Python tests pass; the Rust core builds clean for Windows and Linux (`cargo check --target x86_64-unknown-linux-gnu`).
+- No keys in the public source or config: the official prebuilt cores and the kernel wheel embed an encrypted NVIDIA endpoint blob (generated at release build time, never committed) that is only sent to `https://integrate.api.nvidia.com`. Source builds read `NVIDIA_API_KEY` from env / DPAPI / `.env` or an optional relay. 272 offline Python tests pass; the Rust core builds clean for Windows and Linux (`cargo check --target x86_64-unknown-linux-gnu`).
 
 ---
 
@@ -100,33 +102,35 @@ Then open **http://127.0.0.1:8760/ui/** and add your model key (`NVIDIA_API_KEY`
 - 🎨 **رابط کاربری v3** — فونت وزیرمتن bundle شده، فارسی RTL + انگلیسی، پنل Thinking نفس‌کش، orb دوکمانه، نوار نور، فکر زنده‌ی درخشان، کرسر استریم و پشتیبانی از `prefers-reduced-motion`.
 - 🛠 **۴۲ ابزار واقعی** — فایل، bash / PowerShell، پردازه‌ها، کلیپ‌بورد، وب، مرورگر واقعی Chrome / Edge / Chromium روی CDP، اسکرین‌شات، بینایی، گیت، تست و حافظه‌ی بلندمدت.
 - 🔐 **کمترین دسترسی** — ابزارهای پرخطر کارت تأیید انسانی می‌دهند.
-- 🔐 **اشتراک امن کلید (رله)** — `relay/` کلید `NVIDIA_API_KEY` را سمت سرور نگه می‌دارد (Cloudflare Worker یا Docker) و به اپ فقط یک توکن عمومی قابل‌ابطال می‌دهد؛ به حساب Cloudflare هم نیازی نیست: `scripts/install-relay.sh` رله را با یک دستور روی هر سرور لینوکسی به‌صورت سرویس نصب می‌کند. `scripts/configure_relay.py` فایل `config/arc.toml` را طوری تنظیم می‌کند که دانلودکننده‌ها بدون تنظیمات کار کنند و کلید هیچ‌وقت از رله بیرون نرود.
-- ⬇️ **نصب‌کننده‌ی حرفه‌ای** — بنر گرادیانی، پیشرفت قدم‌به‌قدم، ساخت هسته‌ی بومی (یا دانلود نسخه‌ی آماده وقتی `cargo` نباشد)، بررسی ابزارهای میزبان لینوکس با راهنمای هر توزیع، سرویس اختیاری systemd با `--systemd` و اسکریپت‌های `build-core.sh` / `start-server.sh` / `stop-server.sh`.
+- 🔑 **بدون تنظیم کار می‌کند، کلید از دید خارج است** — هسته‌ی بومی از پیش ساخته‌شده و wheel رسمی یک endpoint داخلی NVIDIA NIM را به‌صورت رمزشده همراه دارند (هرگز در سورس عمومی، `config/arc.toml`، `.env`، UI یا لاگ‌ها نیست) که فقط به `integrate.api.nvidia.com` فرستاده می‌شود؛ نصب کن و چت کن، بدون وارد کردن کلید. بیلد از سورس کلید را از env / DPAPI / `.env` می‌خواند و رله‌ی اختیاری `relay/` (Cloudflare Worker، Docker یا نصب با یک دستور `scripts/install-relay.sh` روی هر سرور لینوکسی) کلید واقعی را سمت سرور با توکن قابل‌ابطال نگه می‌دارد.
+- ⬇️ **نصب‌کننده‌ی حرفه‌ای** — بنر گرادیانی، پیشرفت قدم‌به‌قدم، دانلود نسخه‌ی رسمی از پیش ساخته‌شده‌ی هسته (و در صورت نیاز ساخت محلی با Rust)، بررسی ابزارهای میزبان لینوکس با راهنمای هر توزیع، سرویس اختیاری systemd با `--systemd` و اسکریپت‌های `build-core.sh` / `start-server.sh` / `stop-server.sh`.
 - 🧩 **دو هسته، یک قرارداد** — هسته‌ی پایتون به‌عنوان جایگزین کامل باقی می‌ماند (`-Engine python` / `--engine python`).
 
 ### ⬇️ دانلود
 
 | بسته | حجم | SHA-256 |
 | --- | --- | --- |
-| [`arc-core-windows-x64.exe`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-core-windows-x64.exe) | 8.6 MB | `ec656f33…4da10817` |
-| [`arc-core-linux-x64`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-core-linux-x64) | 7.6 MB | `d2d4737f…020a4cbe` |
-| [`install.ps1`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/install.ps1) | 5 KB | `34d9ffa3…ccd81655` |
-| [`install.sh`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/install.sh) | 13 KB | `cdd2ee7f…91874f3d` |
-| [`arc-beta-0.11-source.tar.gz`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-beta-0.11-source.tar.gz) | 2.3 MB | `d39ac27e…7f271af9` |
-| [`arc-beta-0.11-source.zip`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-beta-0.11-source.zip) | 2.4 MB | `0d146d47…d12db75a` |
-| [`arc_kernel-0.11.0b1-py3-none-any.whl`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc_kernel-0.11.0b1-py3-none-any.whl) | 343 KB | `1def6055…f2c915a7` |
+| [`arc-core-windows-x64.exe`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-core-windows-x64.exe) | 8.6 MB | `4ee35ad8…ffb19d41` |
+| [`arc-core-linux-x64`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-core-linux-x64) | 7.6 MB | `65e2c618…14b4a107` |
+| [`install.ps1`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/install.ps1) | 6 KB | `573835d3…3ccce04c` |
+| [`install.sh`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/install.sh) | 13 KB | `e987ebac…9f6cbc92` |
+| [`arc-beta-0.11-source.tar.gz`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-beta-0.11-source.tar.gz) | 2.3 MB | `26899f19…72ebb6e3` |
+| [`arc-beta-0.11-source.zip`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-beta-0.11-source.zip) | 2.4 MB | `4ff048da…094296e6` |
+| [`arc_kernel-0.11.0b1-py3-none-any.whl`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc_kernel-0.11.0b1-py3-none-any.whl) | 347 KB | `3bcf1e23…5c605476` |
+| [`arc-builtin-key.py`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-builtin-key.py) | 1 KB | `40417fd2…b4b07612` |
 
 <details>
 <summary>چک‌سام کامل</summary>
 
 ```text
-d39ac27ed474fc3027f0d36720287cfe1144d2ad4a24ad73fb0b33367f271af9  arc-beta-0.11-source.tar.gz
-0d146d4725a5409b934b5167e063bbb2fd8ee9c6b44b2fca4e3a8feed12db75a  arc-beta-0.11-source.zip
-d2d4737fd22dd87f9466f97dbfd22c8d3fe07f0e349cc849d080e8bd020a4cbe  arc-core-linux-x64
-ec656f33819513af9a44e6017277ad30c4d1df9627570435c2b00be64da10817  arc-core-windows-x64.exe
-1def60559e6449160479bcc7c0e514087c325814e1ae3b83d88282abf2c915a7  arc_kernel-0.11.0b1-py3-none-any.whl
-34d9ffa3b9c1d3e8f13ecd293f1eea1fa760b3c59cd218088551d5cfccd81655  install.ps1
-cdd2ee7f7d9e6d7f6c1ad5c67fddb8e7d83359b6277a5c591a579f4e91874f3d  install.sh
+26899f19922d87e658a2461b5f2439b01b4a4ce6b7fad27f14821e6272ebb6e3  arc-beta-0.11-source.tar.gz
+4ff048da1734fb7b3e705b09a0b04c2edc9df940b4807f599917a28c094296e6  arc-beta-0.11-source.zip
+40417fd20e10a03378e1c01d968dc2a26b5bac28f59b32093a9aa72ab4b07612  arc-builtin-key.py
+65e2c6188e35ccb8890fb60e4f3d854b551d181b52f2a6f69d8dc3f814b4a107  arc-core-linux-x64
+4ee35ad8efa770b361a8186f28ad19c45478b2893081f3a8b65f2043ffb19d41  arc-core-windows-x64.exe
+3bcf1e23cab6c36876d5ee99804ca266f8966657dfbbc948e4b11d605c605476  arc_kernel-0.11.0b1-py3-none-any.whl
+573835d3f405b0b5f0c95b50bc2a2be490605728bd16bfafbe75db983ccce04c  install.ps1
+e987ebac162cbf7cf88251b616e80359a01cdec1a0661cddf34dd5bf9f6cbc92  install.sh
 ```
 </details>
 
@@ -161,12 +165,12 @@ cd $HOME\arc; .\scripts\start-server.ps1
 
 **مک** — `xcode-select --install` و سپس همان دستور `install.sh` (هسته با Rust از سورس ساخته می‌شود؛ برای صدا `brew install portaudio`).
 
-سپس **http://127.0.0.1:8760/ui/** را باز کنید و کلید مدل را اضافه کنید (`NVIDIA_API_KEY` در `.env` یا `arc secrets set nvidia` در ویندوز).
+سپس **http://127.0.0.1:8760/ui/** را باز کنید — نسخه‌ی رسمی با endpoint داخلی NVIDIA NIM آماده‌ی چت است. کلید خودتان اختیاری است (`NVIDIA_API_KEY` در `.env` یا `arc secrets set nvidia` در ویندوز).
 
 ### 📌 نکته‌ها
 
 - ویندوز ۱۱ و Ubuntu 24.04 سرتاسری تست شدند: چت زنده، ماموریت فایل، جریان تأیید شل (bash و PowerShell)، `system_info`، `process_list` و UI روی هسته‌ی Rust. مک با همان شاخه‌های POSIX کامپایل می‌شود ولی در این ریلیز اجرا نشد.
 - قابلیت‌های مخصوص ویندوز (UI Automation، نشانگر مجازی، صدای SAPI) روی لینوکس/مک «در دسترس نیست» گزارش می‌شوند و کرش نمی‌کنند.
-- هیچ کلیدی داخل بسته نیست. ۲۷۱ تست آفلاین پایتون پاس می‌شوند و هسته‌ی Rust برای ویندوز و لینوکس تمیز build می‌شود.
+- هیچ کلیدی در سورس عمومی یا کانفیگ نیست: هسته‌های از پیش ساخته‌شده و wheel رسمی یک blob رمزشده‌ی endpoint NVIDIA را داخل خود دارند (در زمان بیلد ریلیز ساخته می‌شود و هرگز commit نمی‌شود) که فقط به `https://integrate.api.nvidia.com` فرستاده می‌شود. بیلد از سورس کلید را از env / DPAPI / `.env` یا رله‌ی اختیاری می‌خواند. ۲۷۲ تست آفلاین پایتون پاس می‌شوند و هسته‌ی Rust برای ویندوز و لینوکس تمیز build می‌شود.
 
 </div>

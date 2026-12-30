@@ -85,31 +85,44 @@ if (-not $SkipCore) {
     $coreBuilt = $false
     $binDir = Join-Path $root "bin"
     $corePath = Join-Path $binDir "arc-core.exe"
-    if (Get-Command cargo -ErrorAction SilentlyContinue) {
+    $newCore = Join-Path $binDir "arc-core.exe.new"
+    New-Item -ItemType Directory -Force -Path $binDir | Out-Null
+    # Prefer the official prebuilt core: it ships the built-in NVIDIA endpoint.
+    try {
+        $ProgressPreference = 'SilentlyContinue'
+        Invoke-WebRequest -Uri "$releaseUrl/arc-core-windows-x64.exe" -OutFile $newCore -UseBasicParsing -TimeoutSec 180
+        if ((Test-Path $newCore) -and ((Get-Item $newCore).Length -gt 0)) {
+            Move-Item -Force $newCore $corePath
+            Write-Ok "downloaded the prebuilt native core into bin\arc-core.exe"
+        }
+    } catch {
+        Remove-Item $newCore -ErrorAction SilentlyContinue
+        if (Test-Path $corePath) { Write-Ok "keeping the existing bin\arc-core.exe" }
+    }
+    if (-not (Test-Path $corePath) -and (Get-Command cargo -ErrorAction SilentlyContinue)) {
+        Write-Step "Building the native Rust core from source"
         try {
             & (Join-Path $root "scripts\build-core.ps1")
-            if (Test-Path $corePath) { $coreBuilt = $true }
         } catch {
             Write-Warn "Rust build failed: $($_.Exception.Message)"
         }
     }
-    if (-not $coreBuilt -and -not (Test-Path $corePath)) {
-        try {
-            New-Item -ItemType Directory -Force -Path $binDir | Out-Null
-            $ProgressPreference = 'SilentlyContinue'
-            Invoke-WebRequest -Uri "$releaseUrl/arc-core-windows-x64.exe" -OutFile $corePath -UseBasicParsing -TimeoutSec 180
-            if (Test-Path $corePath) { Write-Ok "downloaded the prebuilt native core into bin\arc-core.exe" }
-        } catch {
-            Remove-Item $corePath -ErrorAction SilentlyContinue
-            Write-Warn "cargo was not found and the prebuilt core could not be downloaded"
-            Write-Host "      ${dim}Install Rust from https://rustup.rs and run .\scripts\build-core.ps1 for the fast native core${reset}"
-        }
+    if (-not (Test-Path $corePath)) {
+        Write-Warn "the prebuilt core could not be downloaded and cargo was not found"
+        Write-Host "      ${dim}Install Rust from https://rustup.rs and run .\scripts\build-core.ps1 for the fast native core${reset}"
     }
     if (Test-Path $corePath) {
         $coreBuilt = $true
         Write-Ok "bin\arc-core.exe is ready"
     }
     if ($coreBuilt) { $engineLabel = "native Rust core" }
+    # Built-in endpoint for the Python fallback (official builds only).
+    try {
+        $ProgressPreference = 'SilentlyContinue'
+        Invoke-WebRequest -Uri "$releaseUrl/arc-builtin-key.py" -OutFile (Join-Path $root "arc\_builtin_key.py") -UseBasicParsing -TimeoutSec 60
+    } catch {
+        Remove-Item (Join-Path $root "arc\_builtin_key.py") -ErrorAction SilentlyContinue
+    }
 }
 
 # ---- done ------------------------------------------------------------------
@@ -123,5 +136,6 @@ Write-Host "  ${accent}|${reset}  desktop shell    : cd desktop; npm run tauri:d
 Write-Host "  ${accent}|${reset}  docs             : https://github.com/PersianBearStudio/arc-beta-0.11#readme"
 Write-Host "  ${accent}+------------------------------------------------------------+${reset}"
 Write-Host ''
-Write-Host "${dim}  Note: set your model key before the first run - edit .env and add NVIDIA_API_KEY=...${reset}"
+Write-Host "${dim}  Note: the official core ships a built-in NVIDIA NIM endpoint - ready to chat.${reset}"
+Write-Host "${dim}        To use your own key instead: add NVIDIA_API_KEY to .env or run: arc secrets set nvidia${reset}"
 Write-Host ''
