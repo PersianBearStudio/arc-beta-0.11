@@ -7,6 +7,7 @@ import type {
   Approval,
   DoctorReport,
   KernelStatus,
+  LiveStatus,
   Message,
   MissionDetail,
   Note,
@@ -90,6 +91,8 @@ export interface AppState {
   speakReplies: boolean;
   showReasoning: boolean;
   liveTrace: Trace;
+  /** Latest live status from the core (connecting / waiting / thinking / writing / tool …). */
+  liveStatus: LiveStatus | null;
   transcribing: boolean;
   lastTranscript: string | null;
   activity: ActivityItem[];
@@ -150,6 +153,7 @@ const initialState: AppState = {
   speakReplies: true,
   showReasoning: true,
   liveTrace: {},
+  liveStatus: null,
   transcribing: false,
   lastTranscript: null,
   activity: [],
@@ -314,12 +318,13 @@ export const actions = {
       pendingFinal: null,
       isThinking: false,
       liveTrace: {},
+      liveStatus: null,
       phase: null,
       activeMissionId: null,
     });
     try {
       const detail = await api.session(sessionId);
-      commit({ messages: detail.messages, streaming: "", isThinking: false, liveTrace: {}, pendingFinal: null });
+      commit({ messages: detail.messages, streaming: "", isThinking: false, liveTrace: {}, liveStatus: null, pendingFinal: null });
     } catch (error) {
       toast("err", describeError(error));
     }
@@ -343,6 +348,7 @@ export const actions = {
         pendingFinal: null,
         isThinking: false,
         liveTrace: {},
+        liveStatus: null,
         activeMissionId: null,
         view: "chat",
       });
@@ -386,6 +392,7 @@ export const actions = {
       phase: "observe",
       phaseTrace: [],
       liveTrace: { phases: ["observe"], steps: [], reasoning: [] },
+      liveStatus: { stage: "preparing", at: Date.now() },
     }));
     try {
       const response = await api.chat({
@@ -413,7 +420,7 @@ export const actions = {
       return;
     }
     const payload = state.pendingFinal;
-    commit((current) => ({ ...finalizeStored(current, payload), isThinking: false, liveTrace: {} }));
+    commit((current) => ({ ...finalizeStored(current, payload), isThinking: false, liveTrace: {}, liveStatus: null }));
     void actions.refreshSession();
   },
 
@@ -424,7 +431,7 @@ export const actions = {
     if (!missionId) {
       // A plain answer (no mission yet) cannot be cancelled on the server; stop showing
       // the wait state locally so the button always does something visible.
-      if (state.isThinking) commit({ isThinking: false, phase: null, liveTrace: {} });
+      if (state.isThinking) commit({ isThinking: false, phase: null, liveTrace: {}, liveStatus: null });
       toast("info", fa ? "چیزی برای توقف نیست" : "nothing to stop");
       return;
     }
@@ -1237,7 +1244,7 @@ export function applyEvent(event: StreamEvent) {
   // chat on screen.
   if (
     event.session_id &&
-    ["token", "reasoning", "phase.changed", "assistant.message", "assistant.stored", "turn.started", "turn.finished"].includes(kind)
+    ["token", "reasoning", "phase.changed", "agent.status", "assistant.message", "assistant.stored", "turn.started", "turn.finished"].includes(kind)
   ) {
     if (state.activeSessionId && event.session_id !== state.activeSessionId) {
       if (kind === "turn.finished") void actions.loadSessions();
@@ -1269,6 +1276,10 @@ export function applyEvent(event: StreamEvent) {
         },
       }));
       pushActivity({ kind: "phase", title: phase, detail: data.snapshot ? String(data.snapshot).slice(0, 120) : "" });
+      break;
+    }
+    case "agent.status": {
+      commit({ liveStatus: { ...(data as unknown as LiveStatus), at: Date.now() } });
       break;
     }
     case "reasoning": {
@@ -1426,7 +1437,7 @@ export function applyEvent(event: StreamEvent) {
         created_at: Date.now() / 1000,
         meta: { trace: state.liveTrace },
       };
-      commit((current) => ({ messages: [...current.messages, message], streaming: "", isThinking: false }));
+      commit((current) => ({ messages: [...current.messages, message], streaming: "", isThinking: false, liveStatus: null }));
       // A replayed or repeated event must not append the same reply twice.
       const already = state.messages.some(
         (existing) => existing.role === "assistant" && existing.content.trim() === text.trim(),
@@ -1445,6 +1456,7 @@ export function applyEvent(event: StreamEvent) {
         activeMissionId: null,
         phase: null,
         liveTrace: {},
+        liveStatus: null,
         // If the answer is still typing out, keep it on screen; commitFinal swaps in
         // the stored row the moment the reveal catches up.
         streaming: current.pendingFinal ? current.streaming : "",

@@ -243,6 +243,7 @@ impl LlmClient {
         temperature: f32,
         need_vision: bool,
         cancel: Option<&Arc<AtomicBool>>,
+        on_status: &mut (dyn FnMut(Value) + Send),
         on_reasoning: &mut (dyn FnMut(&str) + Send),
         on_text: &mut (dyn FnMut(&str) + Send),
         on_tool: &mut (dyn FnMut(u64, &str, &str) + Send),
@@ -255,6 +256,15 @@ impl LlmClient {
                 "no model is configured for the '{role}' role — check config/arc.toml"
             )));
         }
+        on_status(json!({
+            "stage": "preparing",
+            "role": role,
+            "tools": tools.map(|t| t.len()).unwrap_or(0),
+            "candidates": candidates
+                .iter()
+                .map(|(p, m)| format!("{}/{}", p.id, m.id))
+                .collect::<Vec<_>>(),
+        }));
         let mut last_error = String::new();
         println!(
             "[llm] role={role} candidates={:?}",
@@ -284,7 +294,19 @@ impl LlmClient {
                 None,
             );
             match self
-                .stream_from(provider, model, messages, tools, max_tokens, temperature, cancel, on_reasoning, on_text, on_tool)
+                .stream_from(
+                    provider,
+                    model,
+                    messages,
+                    tools,
+                    max_tokens,
+                    temperature,
+                    cancel,
+                    &mut *on_status,
+                    on_reasoning,
+                    on_text,
+                    on_tool,
+                )
                 .await
             {
                 Ok(outcome) => {
@@ -300,20 +322,29 @@ impl LlmClient {
                 }
             }
             if let Some((next_provider, next_model)) = candidates.get(index + 1) {
+                let next_ref = format!("{}/{}", next_provider.id, next_model.id);
                 self.bus.publish(
                     "model.fallback",
                     json!({
                         "from": reference,
-                        "to": format!("{}/{}", next_provider.id, next_model.id),
+                        "to": next_ref,
                         "error": last_error,
                         "role": role,
                     }),
                     None,
                     None,
                 );
+                on_status(json!({
+                    "stage": "fallback",
+                    "from": reference,
+                    "to": next_ref,
+                    "reason": last_error,
+                    "role": role,
+                }));
             }
         }
         self.bus.publish("model.error", json!({ "errors": last_error, "role": role }), None, None);
+        on_status(json!({ "stage": "error", "error": last_error, "role": role }));
         Err(LlmError::Failed(last_error))
     }
 
@@ -327,11 +358,14 @@ impl LlmClient {
         max_tokens: u32,
         temperature: f32,
         cancel: Option<&Arc<AtomicBool>>,
+        on_status: &mut (dyn FnMut(Value) + Send),
         on_reasoning: &mut (dyn FnMut(&str) + Send),
         on_text: &mut (dyn FnMut(&str) + Send),
         on_tool: &mut (dyn FnMut(u64, &str, &str) + Send),
     ) -> Result<LlmOutcome, LlmError> {
         let url = format!("{}/chat/completions", provider.base_url);
+        let reference = format!("{}/{}", provider.id, model.id);
+        let tool_count = tools.map(|t| t.len()).unwrap_or(0);
         let mut dropped: Vec<String> = Vec::new();
         let mut attempt = 0;
         loop {
@@ -358,27 +392,58 @@ impl LlmClient {
                     .unwrap_or_else(|| "-".into())
             );
             let send_started = tokio::time::Instant::now();
-            let sent = tokio::time::timeout(
-                Duration::from_secs(HEADERS_TIMEOUT_S),
-                self.http
-                    .post(&url)
-                    .bearer_auth(&provider.api_key)
-                    .header("Accept", "text/event-stream")
-                    .json(&payload)
-                    .send(),
-            )
-            .await;
-            let response = match sent {
-                Ok(Ok(response)) => response,
-                Ok(Err(error)) => {
-                    println!("[llm] send failed after {:.1}s: {error}", send_started.elapsed().as_secs_f64());
-                    return Err(LlmError::Failed(format!("connection failed: {error}")));
-                }
-                Err(_) => {
-                    println!("[llm] no response headers within {HEADERS_TIMEOUT_S}s");
-                    return Err(LlmError::Failed(format!(
-                        "no response within {HEADERS_TIMEOUT_S}s (the endpoint did not start answering)"
-                    )));
+            on_status(json!({
+                "stage": "connecting",
+                "provider": provider.id,
+                "model": model.id,
+                "ref": reference,
+                "attempt": attempt,
+                "tools": tool_count,
+                "payload_bytes": payload_bytes,
+            }));
+            let request = self
+                .http
+                .post(&url)
+                .bearer_auth(&provider.api_key)
+                .header("Accept", "text/event-stream")
+                .json(&payload)
+                .send();
+            tokio::pin!(request);
+            let headers_deadline = tokio::time::Instant::now() + Duration::from_secs(HEADERS_TIMEOUT_S);
+            let mut last_beat = tokio::time::Instant::now();
+            let response = loop {
+                tokio::select! {
+                    result = &mut request => match result {
+                        Ok(response) => break response,
+                        Err(error) => {
+                            println!("[llm] send failed after {:.1}s: {error}", send_started.elapsed().as_secs_f64());
+                            return Err(LlmError::Failed(format!("connection failed: {error}")));
+                        }
+                    },
+                    _ = tokio::time::sleep(Duration::from_millis(250)) => {
+                        if let Some(flag) = cancel {
+                            if flag.load(Ordering::SeqCst) {
+                                return Err(LlmError::Cancelled);
+                            }
+                        }
+                        if tokio::time::Instant::now() >= headers_deadline {
+                            println!("[llm] no response headers within {HEADERS_TIMEOUT_S}s");
+                            return Err(LlmError::Failed(format!(
+                                "no response within {HEADERS_TIMEOUT_S}s (the endpoint did not start answering)"
+                            )));
+                        }
+                        if last_beat.elapsed() >= Duration::from_secs(1) {
+                            last_beat = tokio::time::Instant::now();
+                            on_status(json!({
+                                "stage": "connecting",
+                                "provider": provider.id,
+                                "model": model.id,
+                                "ref": reference,
+                                "attempt": attempt,
+                                "elapsed_s": send_started.elapsed().as_secs_f64(),
+                            }));
+                        }
+                    }
                 }
             };
             println!(
@@ -391,10 +456,26 @@ impl LlmClient {
             if !status.is_success() {
                 let body = response.text().await.unwrap_or_default();
                 if attempt < 3 && Self::adapt_drop(status.as_u16(), &body, &mut dropped) {
+                    on_status(json!({
+                        "stage": "retrying",
+                        "provider": provider.id,
+                        "model": model.id,
+                        "ref": reference,
+                        "attempt": attempt + 1,
+                        "detail": Self::error_hint(status.as_u16(), &body),
+                    }));
                     continue;
                 }
                 return Err(LlmError::Failed(Self::error_hint(status.as_u16(), &body)));
             }
+            on_status(json!({
+                "stage": "waiting",
+                "provider": provider.id,
+                "model": model.id,
+                "ref": reference,
+                "attempt": attempt,
+                "elapsed_s": send_started.elapsed().as_secs_f64(),
+            }));
 
             let mut outcome = LlmOutcome {
                 model: model.id.clone(),
@@ -407,6 +488,10 @@ impl LlmClient {
             let started = tokio::time::Instant::now();
             let mut first = true;
             let mut done = false;
+            let mut last_beat = tokio::time::Instant::now();
+            let mut saw_reasoning = false;
+            let mut saw_text = false;
+            let mut announced_tools: std::collections::HashSet<u64> = Default::default();
             while !done {
                 if let Some(flag) = cancel {
                     if flag.load(Ordering::SeqCst) {
@@ -442,7 +527,29 @@ impl LlmClient {
                         Ok(Some(Ok(bytes))) => break Next::Bytes(bytes.to_vec()),
                         Ok(Some(Err(error))) => break Next::Error(error.to_string()),
                         Ok(None) => break Next::End,
-                        Err(_) => continue,
+                        Err(_) => {
+                            if last_beat.elapsed() >= Duration::from_secs(1) {
+                                last_beat = tokio::time::Instant::now();
+                                let stage = if first {
+                                    "waiting"
+                                } else if !outcome.text.is_empty() {
+                                    "writing"
+                                } else if !outcome.reasoning.is_empty() {
+                                    "thinking"
+                                } else {
+                                    "waiting"
+                                };
+                                on_status(json!({
+                                    "stage": stage,
+                                    "provider": provider.id,
+                                    "model": model.id,
+                                    "ref": reference,
+                                    "attempt": attempt,
+                                    "elapsed_s": started.elapsed().as_secs_f64(),
+                                }));
+                            }
+                            continue;
+                        }
                     }
                 };
                 let chunk = match next {
@@ -518,11 +625,33 @@ impl LlmClient {
                     let delta = choice.get("delta").cloned().unwrap_or(Value::Null);
                     let reasoning = reasoning_from(&delta);
                     if !reasoning.is_empty() {
+                        if !saw_reasoning {
+                            saw_reasoning = true;
+                            on_status(json!({
+                                "stage": "thinking",
+                                "provider": provider.id,
+                                "model": model.id,
+                                "ref": reference,
+                                "attempt": attempt,
+                                "first_token_s": started.elapsed().as_secs_f64(),
+                            }));
+                        }
                         outcome.reasoning.push_str(&reasoning);
                         on_reasoning(&reasoning);
                     }
                     if let Some(text) = delta.get("content").and_then(|v| v.as_str()) {
                         if !text.is_empty() {
+                            if !saw_text {
+                                saw_text = true;
+                                on_status(json!({
+                                    "stage": "writing",
+                                    "provider": provider.id,
+                                    "model": model.id,
+                                    "ref": reference,
+                                    "attempt": attempt,
+                                    "first_token_s": started.elapsed().as_secs_f64(),
+                                }));
+                            }
                             outcome.text.push_str(text);
                             on_text(text);
                         }
@@ -548,6 +677,17 @@ impl LlmClient {
                             }
                             if !slot.1.is_empty() {
                                 on_tool(index, &slot.1, &slot.2);
+                                if announced_tools.insert(index) {
+                                    on_status(json!({
+                                        "stage": "tool_call",
+                                        "provider": provider.id,
+                                        "model": model.id,
+                                        "ref": reference,
+                                        "tool": slot.1.clone(),
+                                        "attempt": attempt,
+                                        "elapsed_s": started.elapsed().as_secs_f64(),
+                                    }));
+                                }
                             }
                         }
                     }
