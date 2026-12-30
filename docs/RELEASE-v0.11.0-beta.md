@@ -15,7 +15,7 @@
 - 🎨 **UI v3 — "Liquid Obsidian"** — Vazirmatn bundled (no CDN), RTL-first Persian + English mirror, breathing Thinking panel, double-arc orb, sheen sweep, glowing live thought, phase pills, streaming caret, `prefers-reduced-motion` support.
 - 🛠 **42 real tools** — files, bash / PowerShell, processes, clipboard, web, a real Chrome / Edge / Chromium driven over CDP, screenshots, vision questions, git, tests, long-term memory.
 - 🔐 **Least privilege** — high-risk tools (shell, delete, kill, clipboard read, JS eval…) pause for an explicit human approval the agent can never grant itself.
-- 🔐 **Share your key safely (relay)** — `relay/` keeps `NVIDIA_API_KEY` server-side (Cloudflare Worker or Docker) and gives the app only a public, revocable client token; `scripts/configure_relay.py` wires `config/arc.toml` so downloaders work out of the box while the key never leaves the relay.
+- 🔐 **Share your key safely (relay)** — `relay/` keeps `NVIDIA_API_KEY` server-side (Cloudflare Worker or Docker) and gives the app only a public, revocable client token; No Cloudflare account needed either: `scripts/install-relay.sh` installs the relay as a service on any Linux server in one command. `scripts/configure_relay.py` wires `config/arc.toml` so downloaders work out of the box while the key never leaves the relay.
 - ⬇️ **Installers that feel like a product** — gradient banner, step-by-step progress, native core build (or prebuilt binary download when `cargo` is missing), Linux desktop-helper checks with per-distro hints, optional `--systemd` user service, and `build-core.sh` / `start-server.sh` / `stop-server.sh` mirroring the PowerShell scripts.
 - 🧩 **Two cores, one contract** — the Python kernel (`arc/`) stays as a full fallback (56 tools, voice, durable scheduler, Windows UI Automation, virtual cursor): `-Engine python` / `--engine python`.
 
@@ -27,16 +27,16 @@
 | [`arc-core-linux-x64`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-core-linux-x64) — prebuilt native core for Linux x86-64 (glibc ≥ 2.31) | 7.6 MB | `d2d4737f…020a4cbe` |
 | [`install.ps1`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/install.ps1) — Windows one-command installer | 5 KB | `34d9ffa3…ccd81655` |
 | [`install.sh`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/install.sh) — Linux / macOS one-command installer | 13 KB | `cdd2ee7f…91874f3d` |
-| [`arc-beta-0.11-source.tar.gz`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-beta-0.11-source.tar.gz) — full source + prebuilt UI | 2.3 MB | `3145c412…4b0410a5` |
-| [`arc-beta-0.11-source.zip`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-beta-0.11-source.zip) — full source + prebuilt UI | 2.4 MB | `f2e1a522…e61fa9e5` |
+| [`arc-beta-0.11-source.tar.gz`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-beta-0.11-source.tar.gz) — full source + prebuilt UI | 2.3 MB | `d39ac27e…7f271af9` |
+| [`arc-beta-0.11-source.zip`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-beta-0.11-source.zip) — full source + prebuilt UI | 2.4 MB | `0d146d47…d12db75a` |
 | [`arc_kernel-0.11.0b1-py3-none-any.whl`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc_kernel-0.11.0b1-py3-none-any.whl) — Python kernel wheel | 343 KB | `1def6055…f2c915a7` |
 
 <details>
 <summary>Full checksums</summary>
 
 ```text
-3145c41280b591a7690d056de24c911c111bee6c71badab5f4cc0fd74b0410a5  arc-beta-0.11-source.tar.gz
-f2e1a522cbf1331ce4038d3b507844d3ff3a96bbcfcbe9c412cddddae61fa9e5  arc-beta-0.11-source.zip
+d39ac27ed474fc3027f0d36720287cfe1144d2ad4a24ad73fb0b33367f271af9  arc-beta-0.11-source.tar.gz
+0d146d4725a5409b934b5167e063bbb2fd8ee9c6b44b2fca4e3a8feed12db75a  arc-beta-0.11-source.zip
 d2d4737fd22dd87f9466f97dbfd22c8d3fe07f0e349cc849d080e8bd020a4cbe  arc-core-linux-x64
 ec656f33819513af9a44e6017277ad30c4d1df9627570435c2b00be64da10817  arc-core-windows-x64.exe
 1def60559e6449160479bcc7c0e514087c325814e1ae3b83d88282abf2c915a7  arc_kernel-0.11.0b1-py3-none-any.whl
@@ -100,7 +100,7 @@ Then open **http://127.0.0.1:8760/ui/** and add your model key (`NVIDIA_API_KEY`
 - 🎨 **رابط کاربری v3** — فونت وزیرمتن bundle شده، فارسی RTL + انگلیسی، پنل Thinking نفس‌کش، orb دوکمانه، نوار نور، فکر زنده‌ی درخشان، کرسر استریم و پشتیبانی از `prefers-reduced-motion`.
 - 🛠 **۴۲ ابزار واقعی** — فایل، bash / PowerShell، پردازه‌ها، کلیپ‌بورد، وب، مرورگر واقعی Chrome / Edge / Chromium روی CDP، اسکرین‌شات، بینایی، گیت، تست و حافظه‌ی بلندمدت.
 - 🔐 **کمترین دسترسی** — ابزارهای پرخطر کارت تأیید انسانی می‌دهند.
-- 🔐 **اشتراک امن کلید (رله)** — `relay/` کلید `NVIDIA_API_KEY` را سمت سرور نگه می‌دارد (Cloudflare Worker یا Docker) و به اپ فقط یک توکن عمومی قابل‌ابطال می‌دهد؛ `scripts/configure_relay.py` فایل `config/arc.toml` را طوری تنظیم می‌کند که دانلودکننده‌ها بدون تنظیمات کار کنند و کلید هیچ‌وقت از رله بیرون نرود.
+- 🔐 **اشتراک امن کلید (رله)** — `relay/` کلید `NVIDIA_API_KEY` را سمت سرور نگه می‌دارد (Cloudflare Worker یا Docker) و به اپ فقط یک توکن عمومی قابل‌ابطال می‌دهد؛ به حساب Cloudflare هم نیازی نیست: `scripts/install-relay.sh` رله را با یک دستور روی هر سرور لینوکسی به‌صورت سرویس نصب می‌کند. `scripts/configure_relay.py` فایل `config/arc.toml` را طوری تنظیم می‌کند که دانلودکننده‌ها بدون تنظیمات کار کنند و کلید هیچ‌وقت از رله بیرون نرود.
 - ⬇️ **نصب‌کننده‌ی حرفه‌ای** — بنر گرادیانی، پیشرفت قدم‌به‌قدم، ساخت هسته‌ی بومی (یا دانلود نسخه‌ی آماده وقتی `cargo` نباشد)، بررسی ابزارهای میزبان لینوکس با راهنمای هر توزیع، سرویس اختیاری systemd با `--systemd` و اسکریپت‌های `build-core.sh` / `start-server.sh` / `stop-server.sh`.
 - 🧩 **دو هسته، یک قرارداد** — هسته‌ی پایتون به‌عنوان جایگزین کامل باقی می‌ماند (`-Engine python` / `--engine python`).
 
@@ -112,16 +112,16 @@ Then open **http://127.0.0.1:8760/ui/** and add your model key (`NVIDIA_API_KEY`
 | [`arc-core-linux-x64`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-core-linux-x64) | 7.6 MB | `d2d4737f…020a4cbe` |
 | [`install.ps1`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/install.ps1) | 5 KB | `34d9ffa3…ccd81655` |
 | [`install.sh`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/install.sh) | 13 KB | `cdd2ee7f…91874f3d` |
-| [`arc-beta-0.11-source.tar.gz`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-beta-0.11-source.tar.gz) | 2.3 MB | `3145c412…4b0410a5` |
-| [`arc-beta-0.11-source.zip`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-beta-0.11-source.zip) | 2.4 MB | `f2e1a522…e61fa9e5` |
+| [`arc-beta-0.11-source.tar.gz`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-beta-0.11-source.tar.gz) | 2.3 MB | `d39ac27e…7f271af9` |
+| [`arc-beta-0.11-source.zip`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-beta-0.11-source.zip) | 2.4 MB | `0d146d47…d12db75a` |
 | [`arc_kernel-0.11.0b1-py3-none-any.whl`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc_kernel-0.11.0b1-py3-none-any.whl) | 343 KB | `1def6055…f2c915a7` |
 
 <details>
 <summary>چک‌سام کامل</summary>
 
 ```text
-3145c41280b591a7690d056de24c911c111bee6c71badab5f4cc0fd74b0410a5  arc-beta-0.11-source.tar.gz
-f2e1a522cbf1331ce4038d3b507844d3ff3a96bbcfcbe9c412cddddae61fa9e5  arc-beta-0.11-source.zip
+d39ac27ed474fc3027f0d36720287cfe1144d2ad4a24ad73fb0b33367f271af9  arc-beta-0.11-source.tar.gz
+0d146d4725a5409b934b5167e063bbb2fd8ee9c6b44b2fca4e3a8feed12db75a  arc-beta-0.11-source.zip
 d2d4737fd22dd87f9466f97dbfd22c8d3fe07f0e349cc849d080e8bd020a4cbe  arc-core-linux-x64
 ec656f33819513af9a44e6017277ad30c4d1df9627570435c2b00be64da10817  arc-core-windows-x64.exe
 1def60559e6449160479bcc7c0e514087c325814e1ae3b83d88282abf2c915a7  arc_kernel-0.11.0b1-py3-none-any.whl
