@@ -117,7 +117,7 @@ pub fn find_root() -> PathBuf {
             cursor = dir.parent().map(Path::to_path_buf);
         }
     }
-    if let Ok(home) = std::env::var("USERPROFILE") {
+    if let Ok(home) = std::env::var("USERPROFILE").or_else(|_| std::env::var("HOME")) {
         let candidate = PathBuf::from(home).join("arc");
         if candidate.join("arc").join("__main__.py").is_file() {
             return candidate;

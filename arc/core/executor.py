@@ -396,7 +396,7 @@ class Executor:
         observation: str = "",
         memory: str = "",
         role: str = "reasoning",
-        next_task_id: Callable[[int, "TaskSpec"], str] | None = None,
+        next_task_id: Callable[[int, TaskSpec], str] | None = None,
         max_steps: int | None = None,
     ) -> ExecutionResult:
         """Run the goal as a loop the model drives, one real step at a time.

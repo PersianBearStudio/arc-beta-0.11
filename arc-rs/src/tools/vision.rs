@@ -9,6 +9,7 @@ use serde_json::{json, Value};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+#[cfg(windows)]
 fn powershell(script: &str) -> Vec<String> {
     vec![
         "-NoProfile".into(),
@@ -29,6 +30,41 @@ pub async fn capture_screen(
     let _ = std::fs::create_dir_all(&dir);
     let stamp = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
     let path = dir.join(format!("screen-{stamp}.png"));
+    #[cfg(not(windows))]
+    {
+        let _ = (monitor, region);
+        let target = path.to_string_lossy().to_string();
+        let candidates: Vec<(&str, Vec<String>)> = if cfg!(target_os = "macos") {
+            vec![("screencapture", vec!["-x".into(), target.clone()])]
+        } else {
+            vec![
+                ("gnome-screenshot", vec!["-f".into(), target.clone()]),
+                ("scrot", vec![target.clone()]),
+                ("grim", vec![target.clone()]),
+                ("import", vec!["-window".into(), "root".into(), target.clone()]),
+            ]
+        };
+        let mut last_err = String::new();
+        for (program, args) in candidates {
+            match run_command(program, &args, None, 30).await {
+                Ok(result) if result.code == 0 && path.is_file() => {
+                    return Ok((target, 0, 0));
+                }
+                Ok(result) => {
+                    last_err = format!(
+                        "{program}: {}",
+                        super::clip(&format!("{} {}", result.stderr, result.stdout), 120)
+                    )
+                }
+                Err(error) => last_err = error,
+            }
+        }
+        return Err(format!(
+            "screen capture is unavailable ({last_err}); install gnome-screenshot, scrot or grim"
+        ));
+    }
+    #[cfg(windows)]
+    {
     let path_str = path.to_string_lossy().replace('\'', "''");
     let region_code = match region {
         Some(raw) if !raw.trim().is_empty() => {
@@ -66,6 +102,7 @@ pub async fn capture_screen(
         .map(|(w, h)| (w.trim().parse::<u32>().unwrap_or(0), h.trim().parse::<u32>().unwrap_or(0)))
         .unwrap_or((0, 0));
     Ok((path.to_string_lossy().to_string(), width, height))
+    }
 }
 
 pub async fn screen_capture(state: &Arc<AppState>, tctx: &TurnCtx, args: &Value) -> ToolOutcome {

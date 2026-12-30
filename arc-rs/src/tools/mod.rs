@@ -360,14 +360,14 @@ pub fn definitions() -> Vec<ToolDef> {
     // ---------------- shell & system ----------------
     defs.push(ToolDef {
         name: "shell_run",
-        summary: "Run a PowerShell command",
-        description: "Execute a PowerShell command and return its stdout/stderr. Use this for system tasks, file operations the filesystem tools do not cover, and Windows administration. Output is UTF-8 decoded.",
+        summary: "Run a shell command",
+        description: "Execute a shell command and return its stdout/stderr. On Windows this is PowerShell 5.1; on Linux and macOS it is bash (falling back to sh). Use this for system tasks and file operations the filesystem tools do not cover. Output is UTF-8 decoded.",
         risk: "high",
         tags: &["shell"],
         parameters: json!({
             "type": "object",
             "properties": {
-                "command": {"type": "string", "description": "The PowerShell command to run."},
+                "command": {"type": "string", "description": "The shell command to run (PowerShell on Windows, bash on Linux/macOS)."},
                 "cwd": {"type": "string", "description": "Working directory. Defaults to the working folder."},
                 "timeout_s": {"type": "integer", "description": "Timeout in seconds.", "minimum": 1, "maximum": 600, "default": 120},
                 "fail_on_error": {"type": "boolean", "description": "Treat non-terminating errors as failures (ErrorActionPreference=Stop).", "default": true}
@@ -378,14 +378,14 @@ pub fn definitions() -> Vec<ToolDef> {
     });
     defs.push(ToolDef {
         name: "shell_run_cmd",
-        summary: "Run a cmd.exe command",
-        description: "Execute a legacy cmd.exe command. Prefer shell_run unless a tool requires cmd syntax.",
+        summary: "Run a cmd.exe / sh command",
+        description: "On Windows: execute a legacy cmd.exe command. On Linux/macOS: execute a POSIX sh command. Prefer shell_run unless you need this syntax.",
         risk: "high",
         tags: &["shell"],
         parameters: json!({
             "type": "object",
             "properties": {
-                "command": {"type": "string", "description": "The cmd.exe command to run."},
+                "command": {"type": "string", "description": "The command to run (cmd.exe on Windows, sh on Linux/macOS)."},
                 "cwd": {"type": "string", "description": "Working directory."},
                 "timeout_s": {"type": "integer", "description": "Timeout in seconds.", "minimum": 1, "maximum": 600, "default": 120}
             },
@@ -428,7 +428,7 @@ pub fn definitions() -> Vec<ToolDef> {
     defs.push(ToolDef {
         name: "app_launch",
         summary: "Launch an application, file or URL",
-        description: "Start an executable, open a document with its default application, or open a URL in the default browser.",
+        description: "Start an executable, open a document with its default application, or open a URL in the default browser (start on Windows, open on macOS, xdg-open on Linux).",
         risk: "medium",
         tags: &["system"],
         parameters: json!({
@@ -445,7 +445,7 @@ pub fn definitions() -> Vec<ToolDef> {
     defs.push(ToolDef {
         name: "system_info",
         summary: "Report OS, CPU, memory, disks and battery",
-        description: "Return a factual snapshot of the machine: OS build, CPU, memory, disk usage, battery, uptime and displays. Use this before making assumptions about the environment.",
+        description: "Return a factual snapshot of the machine: OS, CPU, memory, disk usage, uptime (and battery/displays on Windows). Use this before making assumptions about the environment.",
         risk: "low",
         tags: &["system"],
         parameters: json!({
@@ -475,7 +475,7 @@ pub fn definitions() -> Vec<ToolDef> {
     defs.push(ToolDef {
         name: "clipboard_get",
         summary: "Read the clipboard",
-        description: "Return the current clipboard text (truncated).",
+        description: "Return the current clipboard text (truncated). Uses wl-paste, xclip or xsel on Linux and pbpaste on macOS.",
         risk: "high",
         tags: &["system"],
         parameters: json!({"type": "object", "properties": {}, "additionalProperties": false}),
@@ -483,7 +483,7 @@ pub fn definitions() -> Vec<ToolDef> {
     defs.push(ToolDef {
         name: "clipboard_set",
         summary: "Write to the clipboard",
-        description: "Replace the clipboard contents with the given text.",
+        description: "Replace the clipboard contents with the given text. Uses wl-copy, xclip or xsel on Linux and pbcopy on macOS.",
         risk: "medium",
         tags: &["system"],
         parameters: json!({
@@ -662,7 +662,7 @@ pub fn definitions() -> Vec<ToolDef> {
     defs.push(ToolDef {
         name: "screen_capture",
         summary: "Take a screenshot",
-        description: "Capture a monitor or a region to a PNG file and return its path. Monitor 0 is the union of all displays; 1 is the primary.",
+        description: "Capture the screen (or a region on Windows) to a PNG file and return its path. Windows uses PowerShell, macOS uses screencapture, Linux uses gnome-screenshot, scrot, grim or ImageMagick import.",
         risk: "low",
         tags: &["vision"],
         parameters: json!({

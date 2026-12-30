@@ -78,6 +78,7 @@ pub async fn run_command(
     })
 }
 
+#[cfg(windows)]
 fn powershell(script: &str) -> Vec<String> {
     vec![
         "-NoProfile".into(),
@@ -87,6 +88,21 @@ fn powershell(script: &str) -> Vec<String> {
         "-Command".into(),
         script.to_string(),
     ]
+}
+
+/// Run a command through bash (or sh when bash is missing) on Linux and macOS.
+#[cfg(not(windows))]
+async fn run_posix(
+    command: &str,
+    cwd: Option<&std::path::Path>,
+    timeout_s: u64,
+) -> Result<CommandOutput, String> {
+    match run_command("bash", &["-c".into(), command.to_string()], cwd, timeout_s).await {
+        Err(error) if error.starts_with("cannot start bash") => {
+            run_command("sh", &["-c".into(), command.to_string()], cwd, timeout_s).await
+        }
+        other => other,
+    }
 }
 
 fn decode_ps(output: &str) -> String {
@@ -160,14 +176,26 @@ pub async fn shell_run(state: &Arc<AppState>, tctx: &TurnCtx, args: &Value) -> T
     };
     let timeout_s = arg_u64(args, "timeout_s", 120).clamp(1, 600);
     let fail_on_error = arg_bool(args, "fail_on_error", true);
-    let prelude = format!(
-        "$ErrorActionPreference = '{}'; [Console]::OutputEncoding = [System.Text.Encoding]::UTF8; $OutputEncoding = [System.Text.Encoding]::UTF8; $ProgressPreference = 'SilentlyContinue'; ",
-        if fail_on_error { "Stop" } else { "Continue" }
-    );
-    let script = format!("{prelude}{command}");
-    match run_command("powershell", &powershell(&script), Some(&cwd), timeout_s).await {
-        Ok(result) => format_output(&result, "PowerShell command"),
-        Err(error) => ToolOutcome::fail(error),
+    #[cfg(windows)]
+    {
+        let prelude = format!(
+            "$ErrorActionPreference = '{}'; [Console]::OutputEncoding = [System.Text.Encoding]::UTF8; $OutputEncoding = [System.Text.Encoding]::UTF8; $ProgressPreference = 'SilentlyContinue'; ",
+            if fail_on_error { "Stop" } else { "Continue" }
+        );
+        let script = format!("{prelude}{command}");
+        match run_command("powershell", &powershell(&script), Some(&cwd), timeout_s).await {
+            Ok(result) => format_output(&result, "PowerShell command"),
+            Err(error) => ToolOutcome::fail(error),
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let prelude = if fail_on_error { "set -e; " } else { "" };
+        let script = format!("{prelude}{command}");
+        match run_posix(&script, Some(&cwd), timeout_s).await {
+            Ok(result) => format_output(&result, "shell command"),
+            Err(error) => ToolOutcome::fail(error),
+        }
     }
 }
 
@@ -184,10 +212,20 @@ pub async fn shell_run_cmd(state: &Arc<AppState>, tctx: &TurnCtx, args: &Value) 
         _ => tctx.workspace(),
     };
     let timeout_s = arg_u64(args, "timeout_s", 120).clamp(1, 600);
-    let wrapped = format!("chcp 65001 >nul & {command}");
-    match run_command("cmd", &["/C".into(), wrapped], Some(&cwd), timeout_s).await {
-        Ok(result) => format_output(&result, "cmd command"),
-        Err(error) => ToolOutcome::fail(error),
+    #[cfg(windows)]
+    {
+        let wrapped = format!("chcp 65001 >nul & {command}");
+        match run_command("cmd", &["/C".into(), wrapped], Some(&cwd), timeout_s).await {
+            Ok(result) => format_output(&result, "cmd command"),
+            Err(error) => ToolOutcome::fail(error),
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        match run_posix(&command, Some(&cwd), timeout_s).await {
+            Ok(result) => format_output(&result, "shell command"),
+            Err(error) => ToolOutcome::fail(error),
+        }
     }
 }
 
@@ -200,6 +238,56 @@ pub async fn process_list(_state: &Arc<AppState>, _tctx: &TurnCtx, args: &Value)
         "cpu" => "CPU",
         _ => "WorkingSet64",
     };
+    #[cfg(not(windows))]
+    {
+        let _ = (&order, &sort);
+        let args: Vec<String> = if cfg!(target_os = "macos") {
+            vec!["-axo".into(), "pid=,rss=,%cpu=,comm=".into(), "-m".into()]
+        } else {
+            vec!["-eo".into(), "pid=,rss=,%cpu=,comm=".into(), "--sort=-rss".into()]
+        };
+        let result = match run_command("ps", &args, None, 30).await {
+            Ok(result) => result,
+            Err(error) => return ToolOutcome::fail(error),
+        };
+        let needle = filter.to_lowercase();
+        let mut rows: Vec<(i64, String, f64, f64)> = Vec::new();
+        for line in result.stdout.lines() {
+            let parts: Vec<&str> = line.split_whitespace().collect();
+            if parts.len() < 4 {
+                continue;
+            }
+            let pid = parts[0].parse::<i64>().unwrap_or(0);
+            let rss_mb = parts[1].parse::<f64>().unwrap_or(0.0) / 1024.0;
+            let cpu = parts[2].parse::<f64>().unwrap_or(0.0);
+            let comm = parts[3..].join(" ");
+            let name = comm.rsplit('/').next().unwrap_or(&comm).to_string();
+            if !needle.is_empty()
+                && !name.to_lowercase().contains(&needle)
+                && !comm.to_lowercase().contains(&needle)
+            {
+                continue;
+            }
+            rows.push((pid, name, rss_mb, cpu));
+        }
+        rows.truncate(limit as usize);
+        if rows.is_empty() {
+            return ToolOutcome::ok_data("No processes matched.", json!({ "processes": [] }));
+        }
+        let lines: Vec<String> = rows
+            .iter()
+            .map(|(pid, name, mb, cpu)| format!("pid {pid}  {name}  {mb:.1} MB  cpu {cpu:.1}%"))
+            .collect();
+        let json_rows: Vec<Value> = rows
+            .iter()
+            .map(|(pid, name, mb, cpu)| json!({ "pid": pid, "name": name, "mem_mb": mb, "cpu": cpu }))
+            .collect();
+        return ToolOutcome::ok_data(
+            format!("{} process(es):\n{}", rows.len(), lines.join("\n")),
+            json!({ "processes": json_rows }),
+        );
+    }
+    #[cfg(windows)]
     let filter_clause = if filter.trim().is_empty() {
         String::new()
     } else {
@@ -208,6 +296,8 @@ pub async fn process_list(_state: &Arc<AppState>, _tctx: &TurnCtx, args: &Value)
             filter.replace('\'', "''")
         )
     };
+    #[cfg(windows)]
+    {
     let script = format!(
         "$ErrorActionPreference='SilentlyContinue'; Get-Process{filter_clause} | Sort-Object {order} -Descending | Select-Object -First {limit} Id, ProcessName, @{{n='mem_mb';e={{[math]::Round($_.WorkingSet64/1MB,1)}}}}, @{{n='start';e={{ if ($_.StartTime) {{ $_.StartTime.ToString('yyyy-MM-dd HH:mm') }} else {{ '' }} }}}} | ConvertTo-Json -Compress"
     );
@@ -239,25 +329,46 @@ pub async fn process_list(_state: &Arc<AppState>, _tctx: &TurnCtx, args: &Value)
         }
         Err(error) => ToolOutcome::fail(error),
     }
+    }
 }
 
 pub async fn process_kill(_state: &Arc<AppState>, _tctx: &TurnCtx, args: &Value) -> ToolOutcome {
     let pid = args.get("pid").and_then(|v| v.as_i64());
     let name = arg_str(args, "name");
     let force = arg_bool(args, "force", false);
-    let force_flag = if force { "-Force" } else { "" };
-    let script = if let Some(pid) = pid {
-        format!("Stop-Process -Id {pid} {force_flag} -ErrorAction Stop; 'killed pid {pid}'")
-    } else if let Some(name) = name.clone().filter(|n| !n.trim().is_empty()) {
-        let safe = name.replace('\'', "''");
-        format!("Stop-Process -Name '{safe}' {force_flag} -ErrorAction Stop; 'killed {safe}'")
-    } else {
-        return ToolOutcome::fail("provide either pid or name");
-    };
-    match run_command("powershell", &powershell(&script), None, 30).await {
-        Ok(result) if result.code == 0 => ToolOutcome::ok(decode_ps(&result.stdout)),
-        Ok(result) => ToolOutcome::fail(clip(&format!("{} {}", result.stderr, result.stdout), 400)),
-        Err(error) => ToolOutcome::fail(error),
+    #[cfg(windows)]
+    {
+        let force_flag = if force { "-Force" } else { "" };
+        let script = if let Some(pid) = pid {
+            format!("Stop-Process -Id {pid} {force_flag} -ErrorAction Stop; 'killed pid {pid}'")
+        } else if let Some(name) = name.clone().filter(|n| !n.trim().is_empty()) {
+            let safe = name.replace('\'', "''");
+            format!("Stop-Process -Name '{safe}' {force_flag} -ErrorAction Stop; 'killed {safe}'")
+        } else {
+            return ToolOutcome::fail("provide either pid or name");
+        };
+        match run_command("powershell", &powershell(&script), None, 30).await {
+            Ok(result) if result.code == 0 => ToolOutcome::ok(decode_ps(&result.stdout)),
+            Ok(result) => ToolOutcome::fail(clip(&format!("{} {}", result.stderr, result.stdout), 400)),
+            Err(error) => ToolOutcome::fail(error),
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let signal = if force { "-KILL" } else { "-TERM" };
+        let command = if let Some(pid) = pid {
+            format!("kill {signal} {pid} && echo 'killed pid {pid}'")
+        } else if let Some(name) = name.clone().filter(|n| !n.trim().is_empty()) {
+            let safe = name.replace('\'', "''");
+            format!("pkill {signal} -f '{safe}' && echo 'killed {safe}'")
+        } else {
+            return ToolOutcome::fail("provide either pid or name");
+        };
+        match run_posix(&command, None, 15).await {
+            Ok(result) if result.code == 0 => ToolOutcome::ok(decode_ps(&result.stdout)),
+            Ok(result) => ToolOutcome::fail(clip(&format!("{} {}", result.stderr, result.stdout), 400)),
+            Err(error) => ToolOutcome::fail(error),
+        }
     }
 }
 
@@ -279,25 +390,42 @@ pub async fn app_launch(_state: &Arc<AppState>, tctx: &TurnCtx, args: &Value) ->
         } else {
             resolve_path(&tctx.workspace(), &target).to_string_lossy().to_string()
         };
-        let mut cmd = tokio::process::Command::new("cmd");
-        cmd.args(["/C", "start", "", &resolved]);
-        if !extra_args.trim().is_empty() {
-            for piece in extra_args.split_whitespace() {
-                cmd.arg(piece);
-            }
-        }
-        cmd.stdin(Stdio::null());
-        cmd.stdout(Stdio::null());
-        cmd.stderr(Stdio::null());
         #[cfg(windows)]
         {
-            use std::os::windows::process::CommandExt;
-            cmd.creation_flags(CREATE_NO_WINDOW);
+            let mut cmd = tokio::process::Command::new("cmd");
+            cmd.args(["/C", "start", "", &resolved]);
+            if !extra_args.trim().is_empty() {
+                for piece in extra_args.split_whitespace() {
+                    cmd.arg(piece);
+                }
+            }
+            cmd.stdin(Stdio::null());
+            cmd.stdout(Stdio::null());
+            cmd.stderr(Stdio::null());
+            {
+                use std::os::windows::process::CommandExt;
+                cmd.creation_flags(CREATE_NO_WINDOW);
+            }
+            return match cmd.spawn() {
+                Ok(_) => ToolOutcome::ok_data(format!("Launched {resolved}"), json!({ "target": resolved })),
+                Err(error) => ToolOutcome::fail(format!("cannot launch {resolved}: {error}")),
+            };
         }
-        return match cmd.spawn() {
-            Ok(_) => ToolOutcome::ok_data(format!("Launched {resolved}"), json!({ "target": resolved })),
-            Err(error) => ToolOutcome::fail(format!("cannot launch {resolved}: {error}")),
-        };
+        #[cfg(not(windows))]
+        {
+            let opener = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
+            let mut cmd = tokio::process::Command::new(opener);
+            cmd.arg(&resolved);
+            cmd.stdin(Stdio::null());
+            cmd.stdout(Stdio::null());
+            cmd.stderr(Stdio::null());
+            return match cmd.spawn() {
+                Ok(_) => ToolOutcome::ok_data(format!("Launched {resolved}"), json!({ "target": resolved })),
+                Err(error) => ToolOutcome::fail(format!(
+                    "cannot launch {resolved}: {error} (install xdg-open / xdg-utils on Linux)"
+                )),
+            };
+        }
     }
     let path = std::path::PathBuf::from(&target);
     let mut cmd = tokio::process::Command::new(&path);
@@ -324,6 +452,29 @@ pub async fn app_launch(_state: &Arc<AppState>, tctx: &TurnCtx, args: &Value) ->
 
 pub async fn system_info(_state: &Arc<AppState>, _tctx: &TurnCtx, args: &Value) -> ToolOutcome {
     let section = arg_str(args, "section").unwrap_or_else(|| "all".into());
+    #[cfg(not(windows))]
+    {
+        let _ = &section;
+        let script = r#"
+echo "os: $(uname -srm)"
+echo "host: $(hostname 2>/dev/null || echo unknown)"
+echo "user: $(whoami 2>/dev/null || echo unknown)"
+echo "cores: $( (nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo unknown) )"
+if [ -r /proc/meminfo ]; then
+  awk '/MemTotal/ {t=$2} /MemAvailable/ {a=$2} END {printf "memory: %.1f GB total, %.1f GB available\n", t/1048576, a/1048576}' /proc/meminfo
+elif command -v sysctl >/dev/null 2>&1; then
+  bytes=$(sysctl -n hw.memsize 2>/dev/null || echo 0)
+  awk -v b="$bytes" 'BEGIN {printf "memory: %.1f GB total\n", b/1073741824}'
+fi
+df -h / 2>/dev/null | awk 'NR==2 {printf "disk /: %s total, %s used, %s free (%s)\n", $2, $3, $4, $5}'
+uptime 2>/dev/null | sed 's/^/uptime: /'
+"#;
+        return match run_command("sh", &["-c".into(), script.into()], None, 30).await {
+            Ok(result) => ToolOutcome::ok_data(decode_ps(&result.stdout), json!({ "text": decode_ps(&result.stdout) })),
+            Err(error) => ToolOutcome::fail(error),
+        };
+    }
+    #[cfg(windows)]
     let script = r#"
 $ErrorActionPreference='SilentlyContinue'
 $out = [ordered]@{}
@@ -338,6 +489,7 @@ if ($bat) { $out.battery = @{ charge = $bat.EstimatedChargeRemaining; status = $
 $out.displays = @(Get-CimInstance Win32_VideoController | ForEach-Object { @{ name = $_.Name; width = $_.CurrentHorizontalResolution; height = $_.CurrentVerticalResolution } })
 $out | ConvertTo-Json -Depth 5 -Compress
 "#;
+    #[cfg(windows)]
     match run_command("powershell", &powershell(script), None, 40).await {
         Ok(result) => {
             let parsed: Value = serde_json::from_str(result.stdout.trim()).unwrap_or(Value::Null);
@@ -355,22 +507,98 @@ $out | ConvertTo-Json -Depth 5 -Compress
 }
 
 pub async fn clipboard_get(_state: &Arc<AppState>, _tctx: &TurnCtx, _args: &Value) -> ToolOutcome {
-    let script = "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; Get-Clipboard -Raw";
-    match run_command("powershell", &powershell(script), None, 20).await {
-        Ok(result) => {
-            let text = result.stdout.trim_end_matches(['\r', '\n']).to_string();
-            if text.is_empty() {
-                ToolOutcome::ok_data("The clipboard is empty or has no text.", json!({ "text": "" }))
-            } else {
-                ToolOutcome::ok_data(clip(&text, 8000), json!({ "text": clip(&text, 60_000) }))
+    #[cfg(windows)]
+    {
+        let script = "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; Get-Clipboard -Raw";
+        return match run_command("powershell", &powershell(script), None, 20).await {
+            Ok(result) => {
+                let text = result.stdout.trim_end_matches(['\r', '\n']).to_string();
+                if text.is_empty() {
+                    ToolOutcome::ok_data("The clipboard is empty or has no text.", json!({ "text": "" }))
+                } else {
+                    ToolOutcome::ok_data(clip(&text, 8000), json!({ "text": clip(&text, 60_000) }))
+                }
+            }
+            Err(error) => ToolOutcome::fail(error),
+        };
+    }
+    #[cfg(not(windows))]
+    {
+        let candidates: Vec<(&str, Vec<String>)> = if cfg!(target_os = "macos") {
+            vec![("pbpaste", vec![])]
+        } else {
+            vec![
+                ("wl-paste", vec!["--no-newline".into()]),
+                ("xclip", vec!["-selection".into(), "clipboard".into(), "-o".into()]),
+                ("xsel", vec!["--clipboard".into(), "--output".into()]),
+            ]
+        };
+        let mut last_err = String::new();
+        for (program, args) in candidates {
+            match run_command(program, &args, None, 10).await {
+                Ok(result) if result.code == 0 => {
+                    let text = result.stdout.trim_end_matches(['\r', '\n']).to_string();
+                    if text.is_empty() {
+                        return ToolOutcome::ok_data("The clipboard is empty or has no text.", json!({ "text": "" }));
+                    }
+                    return ToolOutcome::ok_data(clip(&text, 8000), json!({ "text": clip(&text, 60_000) }));
+                }
+                Ok(result) => last_err = format!("{program}: {}", clip(&result.stderr, 120)),
+                Err(error) => last_err = error,
             }
         }
-        Err(error) => ToolOutcome::fail(error),
+        ToolOutcome::fail(format!(
+            "clipboard is unavailable ({last_err}); install wl-clipboard or xclip on Linux"
+        ))
     }
 }
 
 pub async fn clipboard_set(_state: &Arc<AppState>, _tctx: &TurnCtx, args: &Value) -> ToolOutcome {
     let text = args.get("text").and_then(|v| v.as_str()).unwrap_or("");
+    #[cfg(not(windows))]
+    {
+        use tokio::io::AsyncWriteExt;
+        let candidates: Vec<(&str, Vec<String>)> = if cfg!(target_os = "macos") {
+            vec![("pbcopy", vec![])]
+        } else {
+            vec![
+                ("wl-copy", vec![]),
+                ("xclip", vec!["-selection".into(), "clipboard".into()]),
+                ("xsel", vec!["--clipboard".into(), "--input".into()]),
+            ]
+        };
+        let mut last_err = String::new();
+        for (program, args) in candidates {
+            let mut cmd = tokio::process::Command::new(program);
+            cmd.args(&args)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::null())
+                .stderr(Stdio::piped());
+            let mut child = match cmd.spawn() {
+                Ok(child) => child,
+                Err(error) => {
+                    last_err = format!("{program}: {error}");
+                    continue;
+                }
+            };
+            if let Some(mut stdin) = child.stdin.take() {
+                let _ = stdin.write_all(text.as_bytes()).await;
+                let _ = stdin.shutdown().await;
+            }
+            match tokio::time::timeout(Duration::from_secs(10), child.wait()).await {
+                Ok(Ok(status)) if status.success() => {
+                    return ToolOutcome::ok(format!("Copied {} characters to the clipboard.", text.chars().count()));
+                }
+                Ok(Ok(status)) => last_err = format!("{program} exited with {status}"),
+                _ => last_err = format!("{program} timed out"),
+            }
+        }
+        return ToolOutcome::fail(format!(
+            "clipboard is unavailable ({last_err}); install wl-clipboard or xclip on Linux"
+        ));
+    }
+    #[cfg(windows)]
+    {
     let temp = std::env::temp_dir().join(format!("arc-clip-{}.txt", uuid::Uuid::new_v4().simple()));
     if let Err(error) = std::fs::write(&temp, text.as_bytes()) {
         return ToolOutcome::fail(format!("cannot stage clipboard text: {error}"));
@@ -385,5 +613,6 @@ pub async fn clipboard_set(_state: &Arc<AppState>, _tctx: &TurnCtx, args: &Value
         Ok(r) if r.code == 0 => ToolOutcome::ok(format!("Copied {} characters to the clipboard.", text.chars().count())),
         Ok(r) => ToolOutcome::fail(clip(&format!("{} {}", r.stderr, r.stdout), 400)),
         Err(error) => ToolOutcome::fail(error),
+    }
     }
 }

@@ -47,11 +47,14 @@ def build_settings(tmp_path) -> Settings:
     return settings
 
 
-def build_kernel(tmp_path, *, approvals=None, threshold: Risk = Risk.CRITICAL):
+def build_kernel(tmp_path, *, approvals=None, threshold: Risk = Risk.CRITICAL, adaptive: bool = False):
     settings = build_settings(tmp_path)
     # Tests that are not about approvals should not be blocked by them; the
     # approval gate itself is covered by dedicated tests.
     settings.security.approval_threshold = threshold
+    # These tests assert the plan-graph executor (plan tasks persisted with their
+    # dependencies, verdicts per mission). The adaptive loop is covered on its own.
+    settings.loop.adaptive_planning = adaptive
     provider = ScriptedProvider(settings.providers[0])
     llm = ModelManager(settings, providers={"stub": provider})
     memory = open_memory(settings)
@@ -140,6 +143,20 @@ def test_mission_runs_all_phases_and_persists(tmp_path):
     # audit trail recorded both tool calls
     history = kernel.memory.store.tool_history(mission_id=mission.id)
     assert {record.tool for record in history} == {"system_info", "fs_write"}
+
+
+def test_adaptive_loop_decides_its_own_steps(tmp_path):
+    """The default runtime asks the model for each next action instead of running a fixed graph."""
+    kernel, _, _ = build_kernel(tmp_path, adaptive=True)
+
+    async def go():
+        return await kernel.handle("please write adaptive.txt", cwd=str(tmp_path))
+
+    outcome = asyncio.run(go())
+    assert outcome.ok is True
+    assert outcome.execution is not None
+    assert "fs_write" in [step.tool for step in outcome.execution.outcomes]
+    assert (tmp_path / "adaptive.txt").read_text(encoding="utf-8") == "hello from arc"
 
 
 def test_mission_records_a_learning_experience(tmp_path):

@@ -3,35 +3,48 @@
 #
 #   curl -fsSL https://raw.githubusercontent.com/PersianBearStudio/arc-beta-0.11/main/scripts/install.sh | bash
 #
-# Or, from a clone:  bash scripts/install.sh
+# Or, from a clone:  bash scripts/install.sh [--skip-optional] [--skip-ui] [--skip-core] [--systemd] [--dir PATH]
 #
-# It creates ./.venv, installs the core dependencies, seeds .env and (when npm is
-# available) builds the desktop UI. Nothing is installed globally.
+# It clones the repo when needed, creates ./.venv, installs the core dependencies,
+# builds the native Rust core (bin/arc-core) when cargo is available (or fetches the
+# prebuilt binary for your platform), seeds .env and builds the desktop UI when npm
+# is available. Nothing is installed globally.
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")/.." && pwd)"
-cd "$ROOT"
-
+REPO_URL="https://github.com/PersianBearStudio/arc-beta-0.11.git"
+RELEASE_URL="https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta"
+TARGET_DIR="${ARC_DIR:-$HOME/arc}"
 SKIP_OPTIONAL=0
 SKIP_UI=0
+SKIP_CORE=0
+USE_SYSTEMD=0
 for arg in "$@"; do
   case "$arg" in
     --skip-optional) SKIP_OPTIONAL=1 ;;
     --skip-ui) SKIP_UI=1 ;;
+    --skip-core) SKIP_CORE=1 ;;
+    --systemd) USE_SYSTEMD=1 ;;
+    --dir=*) TARGET_DIR="${arg#*=}" ;;
+    --dir) shift || true; TARGET_DIR="${1:-$TARGET_DIR}" ;;
     -h|--help)
-      echo "usage: install.sh [--skip-optional] [--skip-ui]"; exit 0 ;;
+      echo "usage: install.sh [--skip-optional] [--skip-ui] [--skip-core] [--systemd] [--dir PATH]"; exit 0 ;;
   esac
 done
 
 # ---- colour ---------------------------------------------------------------
 if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
   C=1
+  RESET=$'\033[0m'
+  DIM=$'\033[2m'
+  BOLD=$'\033[1m'
 else
   C=0
+  RESET=""
+  DIM=""
+  BOLD=""
 fi
-RESET=$'\033[0m'
-DIM=$'\033[2m'
-BOLD=$'\033[1m'
+
+c() { if [ "$C" = "1" ]; then printf '\033[38;2;%s;%s;%sm' "$1" "$2" "$3"; else printf ''; fi; }
 
 grad_line() {
   local text="$1" i=0 n=${#1}
@@ -58,26 +71,47 @@ banner() {
   grad_line "  / _ \\ | |_) | |"
   grad_line " / ___ \\|  _ <| |___"
   grad_line "/_/   \\_\\_| \\_\\\\____|"
-  printf '%s   Autonomous Reasoning Core%s\n' "$DIM" "$RESET"
+  printf '%s   Autonomous Reasoning Core · beta 0.11 · Linux / macOS installer%s\n' "$DIM" "$RESET"
   echo
 }
 
 step() { printf '  %s▸%s %s\n' "$(c 46 230 214)" "$RESET" "$1"; }
 ok()   { printf '    %s✓%s %s\n' "$(c 126 231 135)" "$RESET" "$1"; }
 warn() { printf '    %s!%s %s\n' "$(c 250 204 21)" "$RESET" "$1"; }
+info() { printf '      %s%s%s\n' "$DIM" "$1" "$RESET"; }
 die()  { printf '    %s✗%s %s\n' "$(c 251 92 125)" "$RESET" "$1"; exit 1; }
-c() { if [ "$C" = "1" ]; then printf '\033[38;2;%s;%s;%sm' "$1" "$2" "$3"; else printf ''; fi; }
 
 panel() {
   echo
-  printf '  %s╭─ %s %s%s\n' "$(c 46 230 214)" "$1" "────────────────────────────────────────" "$RESET"
+  printf '  %s╭─ %s %s%s\n' "$(c 46 230 214)" "$1" "────────────────────────────────────────────" "$RESET"
   shift
   for row in "$@"; do printf '  %s│%s  %s\n' "$(c 46 230 214)" "$RESET" "$row"; done
-  printf '  %s╰──────────────────────────────────────────────╯%s\n' "$(c 46 230 214)" "$RESET"
+  printf '  %s╰───────────────────────────────────────────────────╯%s\n' "$(c 46 230 214)" "$RESET"
   echo
 }
 
 banner
+
+# ---- locate or clone the repo ----------------------------------------------
+SCRIPT_PATH="${BASH_SOURCE[0]:-}"
+if [ -n "$SCRIPT_PATH" ] && [ -f "$(dirname "$SCRIPT_PATH")/../arc-rs/Cargo.toml" ]; then
+  ROOT="$(cd "$(dirname "$SCRIPT_PATH")/.." && pwd)"
+elif [ -f "./arc-rs/Cargo.toml" ] && [ -f "./arc/__main__.py" ]; then
+  ROOT="$(pwd)"
+else
+  step "Fetching A.R.C into $TARGET_DIR"
+  command -v git >/dev/null 2>&1 || die "git is required to clone A.R.C. Install git and re-run."
+  if [ -d "$TARGET_DIR/.git" ]; then
+    git -C "$TARGET_DIR" pull --ff-only --quiet || warn "could not fast-forward $TARGET_DIR (continuing with the local copy)"
+    ok "updated $TARGET_DIR"
+  else
+    git clone --depth 1 --quiet "$REPO_URL" "$TARGET_DIR" || die "git clone failed — check your network connection."
+    ok "cloned into $TARGET_DIR"
+  fi
+  ROOT="$TARGET_DIR"
+fi
+cd "$ROOT"
+info "repo: $ROOT"
 
 # ---- python ---------------------------------------------------------------
 step "Looking for Python 3.11+"
@@ -89,13 +123,23 @@ for cand in python3.13 python3.12 python3.11 python3 python; do
     fi
   fi
 done
-[ -n "$PY" ] || die "Python 3.11+ was not found. Install it (macOS: brew install python; Linux: your package manager) and re-run."
+if [ -z "$PY" ]; then
+  warn "Python 3.11+ was not found. Install it and re-run:"
+  if [ "$(uname -s)" = "Linux" ]; then
+    info "Debian/Ubuntu: sudo apt install python3 python3-venv   Fedora: sudo dnf install python3   Arch: sudo pacman -S python"
+  else
+    info "macOS: brew install python"
+  fi
+  die "missing Python 3.11+"
+fi
 ok "$($PY --version 2>&1)"
 
 # ---- venv -----------------------------------------------------------------
 step "Creating the virtual environment"
 if [ ! -x ".venv/bin/python" ]; then
-  "$PY" -m venv .venv
+  if ! "$PY" -m venv .venv 2>/dev/null; then
+    die "could not create .venv — on Debian/Ubuntu install the venv module: sudo apt install python3-venv"
+  fi
   ok "created .venv"
 else
   ok ".venv already exists"
@@ -104,7 +148,7 @@ VPY=".venv/bin/python"
 
 step "Installing core dependencies"
 "$VPY" -m pip install --upgrade pip setuptools wheel --quiet
-"$VPY" -m pip install -r requirements-core.txt --quiet
+"$VPY" -m pip install -r requirements-core.txt --quiet || die "pip could not install requirements-core.txt"
 ok "core dependencies installed"
 
 if [ "$SKIP_OPTIONAL" = "0" ]; then
@@ -122,9 +166,78 @@ step "Seeding configuration"
 if [ ! -f ".env" ]; then
   cp .env.example .env
   ok "created .env from .env.example"
-  warn "edit .env (or run: arc secrets set nvidia) to point at your model endpoint"
+  warn "set your model key before the first run:  export NVIDIA_API_KEY=...   (or edit .env)"
 else
   ok ".env already present (left untouched)"
+fi
+
+# ---- native rust core -----------------------------------------------------
+ENGINE_LABEL="Python fallback"
+if [ "$SKIP_CORE" = "0" ]; then
+  step "Building the native Rust core"
+  if command -v cargo >/dev/null 2>&1; then
+    if bash scripts/build-core.sh; then
+      ENGINE_LABEL="native Rust core"
+      ok "bin/arc-core is ready — A.R.C will start on the Rust engine"
+    else
+      warn "Rust build failed — the Python engine will be used instead"
+    fi
+  else
+    PREBUILT=""
+    case "$(uname -s)-$(uname -m)" in
+      Linux-x86_64) PREBUILT="arc-core-linux-x64" ;;
+      Linux-aarch64|Linux-arm64) PREBUILT="arc-core-linux-arm64" ;;
+      Darwin-arm64) PREBUILT="arc-core-macos-arm64" ;;
+      Darwin-x86_64) PREBUILT="arc-core-macos-x64" ;;
+    esac
+    if [ -n "$PREBUILT" ] && command -v curl >/dev/null 2>&1; then
+      mkdir -p bin
+      if curl -fsSL --max-time 120 "$RELEASE_URL/$PREBUILT" -o "bin/arc-core" 2>/dev/null; then
+        chmod +x bin/arc-core
+        ENGINE_LABEL="native Rust core (prebuilt)"
+        ok "downloaded the prebuilt native core (bin/arc-core)"
+      else
+        rm -f bin/arc-core
+        warn "no prebuilt core for this platform and cargo was not found"
+        info "install Rust from https://rustup.rs and run: bash scripts/build-core.sh"
+      fi
+    else
+      warn "cargo was not found — using the Python engine"
+      info "install Rust from https://rustup.rs and run: bash scripts/build-core.sh for the fast native core"
+    fi
+  fi
+elif [ -x "bin/arc-core" ]; then
+  ENGINE_LABEL="native Rust core"
+fi
+
+# ---- linux desktop helpers --------------------------------------------------
+if [ "$(uname -s)" = "Linux" ]; then
+  step "Checking Linux desktop helpers (all optional)"
+  has_any() { for c in "$@"; do command -v "$c" >/dev/null 2>&1 && return 0; done; return 1; }
+  if has_any google-chrome google-chrome-stable chromium chromium-browser microsoft-edge msedge brave-browser; then
+    ok "browser automation: Chromium-based browser found"
+  else
+    warn "browser automation: no Chromium browser found"
+    info "Debian/Ubuntu: sudo apt install chromium   Fedora: sudo dnf install chromium   or install Google Chrome"
+  fi
+  if has_any gnome-screenshot scrot grim import spectacle; then
+    ok "screen capture: found"
+  else
+    warn "screen capture: no tool found"
+    info "X11: sudo apt install scrot   Wayland: sudo apt install grim   GNOME: sudo apt install gnome-screenshot"
+  fi
+  if has_any wl-paste xclip xsel; then
+    ok "clipboard: found"
+  else
+    warn "clipboard: no tool found"
+    info "Wayland: sudo apt install wl-clipboard   X11: sudo apt install xclip"
+  fi
+  if command -v xdg-open >/dev/null 2>&1; then
+    ok "opening links and files (xdg-open): found"
+  else
+    warn "opening links and files: xdg-open not found"
+    info "Debian/Ubuntu: sudo apt install xdg-utils"
+  fi
 fi
 
 # ---- ui -------------------------------------------------------------------
@@ -134,14 +247,61 @@ if [ "$SKIP_UI" = "0" ]; then
     ( cd desktop && { [ -d node_modules ] || npm install --no-audit --no-fund; } && npm run build )
     ok "UI built into desktop/dist"
   else
-    warn "npm not found — skipping the UI (the API works without it)"
+    warn "npm not found — skipping the UI build (the API works without it)"
+    info "install Node.js 20+ from https://nodejs.org and re-run, or use the prebuilt UI if present"
   fi
 fi
 
-panel "Ready" \
-  "start the server : ./.venv/bin/python -m arc serve" \
+# ---- optional systemd user service ------------------------------------------
+if [ "$USE_SYSTEMD" = "1" ]; then
+  step "Installing the systemd user service"
+  if command -v systemctl >/dev/null 2>&1; then
+    UNIT_DIR="$HOME/.config/systemd/user"
+    mkdir -p "$UNIT_DIR"
+    if [ -x "$ROOT/bin/arc-core" ]; then
+      EXEC_LINE="$ROOT/bin/arc-core serve --host 127.0.0.1 --port 8760"
+    else
+      EXEC_LINE="$ROOT/.venv/bin/python -m arc serve --host 127.0.0.1 --port 8760"
+    fi
+    cat > "$UNIT_DIR/arc-server.service" <<UNIT
+[Unit]
+Description=A.R.C (Autonomous Reasoning Core) server
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=$ROOT
+EnvironmentFile=-$ROOT/.env
+Environment=PYTHONIOENCODING=utf-8
+ExecStart=$EXEC_LINE
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target
+UNIT
+    systemctl --user daemon-reload || true
+    if systemctl --user enable --now arc-server.service 2>/dev/null; then
+      ok "arc-server.service enabled — it starts with your session (loginctl enable-linger $USER keeps it on after logout)"
+    else
+      warn "wrote $UNIT_DIR/arc-server.service but could not start it now"
+      info "run: systemctl --user enable --now arc-server"
+    fi
+  else
+    warn "systemctl not found — skipping the systemd service"
+  fi
+fi
+
+# ---- done -------------------------------------------------------------------
+panel "A.R.C is ready ($ENGINE_LABEL)" \
+  "start the server : ./scripts/start-server.sh" \
   "open the UI      : http://127.0.0.1:8760/ui/" \
   "talk in terminal : ./.venv/bin/python -m arc chat" \
-  "health check     : ./.venv/bin/python -m arc doctor"
+  "health check     : curl http://127.0.0.1:8760/api/health" \
+  "stop the server  : ./scripts/stop-server.sh" \
+  "docs             : https://github.com/PersianBearStudio/arc-beta-0.11#readme"
 
-printf '%s  Note: UI Automation, the virtual cursor and SAPI voices are Windows-only;\n  on Linux/macOS the kernel, tools, API and CLI run normally.%s\n\n' "$DIM" "$RESET"
+if [ "$USE_SYSTEMD" = "0" ] && command -v systemctl >/dev/null 2>&1; then
+  printf '%s  Tip: re-run with --systemd to install A.R.C as a user service that starts with your session.%s\n\n' "$DIM" "$RESET"
+fi
+printf '%s  Note: UI Automation and SAPI voices are Windows-only; on Linux/macOS the Rust core,\n  Python fallback, tools, API, CLI and web UI run natively.%s\n\n' "$DIM" "$RESET"

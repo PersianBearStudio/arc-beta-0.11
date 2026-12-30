@@ -6,7 +6,7 @@
 
 - **Version:** 0.1.0
 - **Target:** Windows 11
-- **Verified on:** Windows 11 Pro 22621 Â· Python 3.14.6 Â· Node 24.16 Â· Chromium 152 (WebView2 151)
+- **Verified on:** Windows 11 Pro 22621 · Python 3.14.6 · Node 24.16 · Chromium 152 (WebView2 151)
 - **Primary brain:** `qwen/qwen4-35b-a3b` via NVIDIA NIM (every text role)
 - **Vision:** `nvidia/nemotron-3.5-super-vl-120b-a12b` (only working vision model on this account)
 - **Interface:** one conversation (talk or type), no panels; full history and traces
@@ -38,24 +38,24 @@ Manual end-to-end run (Persian, through the real CLI):
 
 ```
 arc chat "یک فایل به نام گزارش.txt در پوشه جاری بساز که محتوایش دقیقا این باشد: سلام از نمترون"
-  Â· observe Â· understand Â· plan Â· execute
+  · observe · understand · plan · execute
   ⚙ fs_write {...\data\mission-test\گزارش.txt, "سلام از نمترون"}
   ⚙ fs_read  {...\data\mission-test\گزارش.txt}
-  Â· verify Â· learn
-  status completed Â· verdict satisfied Â· 33.8s
+  · verify · learn
+  status completed · verdict satisfied · 33.8s
 ```
 
 ### 1.2 Everything else
 
 | Subsystem | State | Evidence |
 | --- | --- | --- |
-| Config merge (5 sources) + role routing | âœ… | `test_nvidia.py`, `test_doctor.py`, `arc models list` |
+| Config merge (5 sources) + role routing | ✅ | `test_nvidia.py`, `test_doctor.py`, `arc models list` |
 | SQLite memory (14 tables, FTS5) | ✅ | `test_memory.py` — 21 tests |
-| Hybrid recall (BM25 + vector + RRF) | âœ… | `test_memory.py`, live `arc memory search` |
+| Hybrid recall (BM25 + vector + RRF) | ✅ | `test_memory.py`, live `arc memory search` |
 | Provider embeddings | âš ï¸ unverified | no `/embeddings` model configured; local hashing is the fallback |
 | Tool registry enforcement | ✅ | `test_tools.py` — 23 tests |
-| Filesystem / PowerShell / process tools | âœ… | real round trips, timeout + tree-kill |
-| Approval broker (default deny) | âœ… | `test_tools.py`, `test_server.py` |
+| Filesystem / PowerShell / process tools | ✅ | real round trips, timeout + tree-kill |
+| Approval broker (default deny) | ✅ | `test_tools.py`, `test_server.py` |
 | Screen capture / UIA / diff | ✅ | `test_vision.py` — 12 tests |
 | Browser automation | ✅ | `test_browser.py` — real Chromium |
 | Kernel loop, resume, cancel | ✅ | `test_kernel.py` — 12 tests |
@@ -63,23 +63,23 @@ arc chat "یک فایل به نام گزارش.txt در پوشه جاری بسا
 | Output sanitiser (control tokens) | ✅ | `test_nvidia.py` — incl. split-across-chunk cases |
 | Voice: VAD endpointing | ✅ | `test_voice.py` — state machine |
 | Voice: wake word (en + fa) | ✅ | `test_voice.py` — parametrised matches |
-| Voice: microphone â†’ WAV (browser) | âœ… design-complete | `recorder.ts`; needs a real mic + permission (Â§5.4) |
-| Voice: speech to text (local Whisper) | âœ… | English exact; Persian `fa` @ confidence 1.00 |
-| Voice: Arabic/Persian TTS | âœ… | `edge` engine `fa-IR-DilaraNeural` via `/api/voice/speak` |
-| Voice: English TTS | âœ… | `edge` neural, `sapi` offline fallback |
+| Voice: microphone → WAV (browser) | ✅ design-complete | `recorder.ts`; needs a real mic + permission (§5.4) |
+| Voice: speech to text (local Whisper) | ✅ | English exact; Persian `fa` @ confidence 1.00 |
+| Voice: Arabic/Persian TTS | ✅ | `edge` engine `fa-IR-DilaraNeural` via `/api/voice/speak` |
+| Voice: English TTS | ✅ | `edge` neural, `sapi` offline fallback |
 | Voice: language routing | ✅ | `test_voice_audio.py` — English voice never reads Persian |
-| Simple UI (default surface) | âœ… | one conversation, RTL, inline approvals, 0 console errors |
+| Simple UI (default surface) | ✅ | one conversation, RTL, inline approvals, 0 console errors |
 | Live typing of answers (chat + missions) | ✅ | real run: 104 token events, reveal climbed 9→197→…→full |
 | Verbatim action log (real tool args on screen) | ✅ | real `fs_write`: `path=… content=… mode=overwrite` shown |
-| OCR local | â›” absent | Tesseract not installed on this machine |
+| OCR local | 🚫 absent | Tesseract not installed on this machine |
 | HTTP API + WebSocket | ✅ | `test_server.py` — 17 tests |
 | Proactivity: scheduler + notifications | ✅ | `test_schedule.py` — 23 tests; durable in SQLite, catch-up aware |
-| Crash recovery: orphan missions + expired approvals | âœ… | `test_schedule.py`; reconciled on startup |
-| Attachments in, artifacts out | âœ… | `test_server.py`, uploads/`/api/artifacts` verified live via curl |
+| Crash recovery: orphan missions + expired approvals | ✅ | `test_schedule.py`; reconciled on startup |
+| Attachments in, artifacts out | ✅ | `test_server.py`, uploads/`/api/artifacts` verified live via curl |
 | Coding loop: persistent shell + test runner + multi-file patch | ✅ | `test_coding.py` — 22 tests; real PowerShell + pytest |
-| Approval card shows the diff | âœ… | `preview_diff` in `arc/security/policy.py`; `test_coding.py` |
-| Desktop UI (12 panels, RTL) | âœ… | built; all views rendered with 0 console errors |
-| Native Tauri `.exe` | â›” not linkable here | MSVC C++ build tools absent (Â§5.1) |
+| Approval card shows the diff | ✅ | `preview_diff` in `arc/security/policy.py`; `test_coding.py` |
+| Desktop UI (12 panels, RTL) | ✅ | built; all views rendered with 0 console errors |
+| Native Tauri `.exe` | 🚫 not linkable here | MSVC C++ build tools absent (§5.1) |
 
 ---
 
@@ -109,7 +109,7 @@ every mode answer is emitted token by token and typed out in the UI. Reasoning e
 
 ### 2.3 Secrets (`arc/secrets.py`)
 - Writes go to **Windows DPAPI** (`CryptProtectData`, per-user). Reads resolve in the
-  order: environment â†’ DPAPI vault â†’ `.env`.
+  order: environment → DPAPI vault → `.env`.
 - **No API can read a key back.** `GET /api/secrets` returns names, presence, source
   and length only. `PUT /api/secrets/{name}` accepts a value and never echoes it.
 - `arc secrets set|list|check|delete|migrate` — `set` prompts with a hidden input, so a
@@ -144,10 +144,10 @@ Two improvements came directly from live observation:
 ### 2.7 Voice — the full loop, in both languages
 
 ```
-microphone (webview) â†’ 16 kHz mono WAV (encoded in the browser, no ffmpeg)
-        â†’ /api/voice/transcribe â†’ faster-whisper (local, multilingual)
-        â†’ /api/chat â†’ Nemotron plans and acts
-        â†’ /api/voice/speak â†’ neural voice â†’ speakers
+microphone (webview) → 16 kHz mono WAV (encoded in the browser, no ffmpeg)
+        → /api/voice/transcribe → faster-whisper (local, multilingual)
+        → /api/chat → Nemotron plans and acts
+        → /api/voice/speak → neural voice → speakers
 ```
 
 * **Capture** — the browser records raw PCM and writes the WAV header itself, so the
@@ -155,7 +155,7 @@ microphone (webview) â†’ 16 kHz mono WAV (encoded in the browser, no ffmpeg
   PyAV so the endpoint is not tied to one recorder.
 * **Recognition** — `faster-whisper` `small`, CPU int8. The model is warmed at server
   start so the first sentence does not wait for a download.
-  Verified: English â†’ exact transcript; Persian â†’ `fa` with confidence 1.00.
+  Verified: English → exact transcript; Persian → `fa` with confidence 1.00.
 * **Synthesis** — `CompositeTTS` routes **by language**. Neural (Edge) voices are
   preferred; SAPI remains the offline fallback *only for languages it can actually
   render*. An English phonemiser is never allowed to read Persian, because that
@@ -291,7 +291,7 @@ Two defects made the conversation feel broken, both found by watching a real tur
    `streaming` buffer that was cleared the instant the row was stored, so the answer
    vanished for a frame before the stored message re-rendered — the "jumping" the user
    reported. `assistant.stored` now carries the reply text, and the client holds the
-   final row until the typewriter has caught up (`pendingFinal` â†’ `commitFinal`), so the
+   final row until the typewriter has caught up (`pendingFinal` → `commitFinal`), so the
    text is already fully on screen when it is swapped in. There is no gap and no re-fade.
 
 **Every action, verbatim.** `StepOutcome` now records the exact `args` a step ran with,
@@ -310,11 +310,11 @@ and return `404`/`400` (`gemma-3-12b`, `gemma-3-4b`, `cosmos-reason2-8b`, `pplx-
 | Model | Tools | Real task | Note |
 | --- | --- | --- | --- |
 | **`qwen/qwen4-35b-a3b`** | ✅ | **~4–7 s** | fastest tool-caller with top quality |
-| `thinkingmachines/inkling-2-mini` | âœ… | ~10 s | clean runner-up |
-| `nvidia/nemotron-3-ultra-550b-a55b` | âœ… | ~25 s | heavy reasoning fallback |
-| `moonshotai/kimi-k3.1-pro` / `inkling-2-small` | âœ… | 100 s+ | quality-first, too slow interactively |
-| `poolside/laguna-xs-2.1` | âœ… | ~3 s | fast but code-only, sloppy prose |
-| `z-ai/glm-5.3-flash` | âœ… | 212 s | unusable |
+| `thinkingmachines/inkling-2-mini` | ✅ | ~10 s | clean runner-up |
+| `nvidia/nemotron-3-ultra-550b-a55b` | ✅ | ~25 s | heavy reasoning fallback |
+| `moonshotai/kimi-k3.1-pro` / `inkling-2-small` | ✅ | 100 s+ | quality-first, too slow interactively |
+| `poolside/laguna-xs-2.1` | ✅ | ~3 s | fast but code-only, sloppy prose |
+| `z-ai/glm-5.3-flash` | ✅ | 212 s | unusable |
 
 **Decision:** `qwen/qwen4-35b-a3b` leads `reasoning`, `coding` and `fast`; Nemotron Ultra
 is the reasoning fallback and Nemotron Lightning the fast fallback; `vision` stays on the
@@ -337,7 +337,7 @@ what is happening right now:
   → `در حال نوشتن پاسخ`), driven by `PHASE_CHANGED`;
 - the **exact step being worked on** — the running task's title/description and the tool
   name — plus a `done/total` step counter and a seconds ticker;
-- a **phase rail** of chips that flip `todo â†’ active â†’ done (âœ“)` as the turn advances;
+- a **phase rail** of chips that flip `todo → active → done (âœ“)` as the turn advances;
 - a bottom **shimmer** bar.
 
 The `answer` phase is now published by the kernel (`_phase_answer` and `_stream_summary`)
@@ -348,7 +348,7 @@ fixed overlays. Every `trace-step` eases in rather than popping.
 
 ### 2.16 The second cursor — background computer use
 
-Toggle **Cursor mode** (the pointer icon in the composer, or Settings â†’ *Virtual
+Toggle **Cursor mode** (the pointer icon in the composer, or Settings → *Virtual
 pointer*) and the agent stops looking like a chat and starts looking like a hand. A
 separate, always-on-top pointer glides across the real desktop while the user keeps
 using their own mouse — the two coexist. The design is taken from Codex's computer use.
@@ -363,9 +363,9 @@ How it is built (`arc/vision/cursor.py`):
   target; speed-dependent heading selects one of 24 pre-rendered rotations, so the arrow
   *turns* in the direction it is swimming. A click dips the sprite for 140 ms.
 - **Acting without stealing the mouse.** Structural actions use UI Automation
-  (`Invoke`/`Toggle`/`Select` â†’ `SetValue`). `ui_click`, `ui_type`, `ui_focus` and the
+  (`Invoke`/`Toggle`/`Select` → `SetValue`). `ui_click`, `ui_type`, `ui_focus` and the
   new `cursor_move` glide the pointer to the element first, then act through
-  accessibility. Coordinate clicks try `ControlFromPoint` â†’ automation before a real
+  accessibility. Coordinate clicks try `ControlFromPoint` → automation before a real
   click, and label the fallback.
 - **A mode, not a tool.** Enabling it injects `prompts.CURSOR_MODE` into understanding,
   planning and answering, steering the agent to GUI tools and element grounding over
@@ -446,7 +446,7 @@ string reached `screen_diff`.
 
 An unresolvable citation now **fails the step with an explanation** naming the token and
 the `{{INDEX.field}}` syntax, instead of running a tool on a literal string. The planner
-prompt documents the syntax (with the captureâ†’captureâ†’diff example) and states plainly that
+prompt documents the syntax (with the capture→capture→diff example) and states plainly that
 it has a mouse and keyboard: `ui_*` for accessible controls, `computer` for everything else.
 
 The same round closed the test-hygiene debt. The suite now runs with **zero warnings**:
@@ -496,7 +496,7 @@ arc/
   server/        FastAPI routes (system, chat, missions, memory, ops, providers, schedules, artifacts, voice) + WS
   doctor.py      honest capability report
   __main__.py    CLI: doctor/serve/chat/memory/models/tools/mission/secrets/nvidia
-tests/           271 offline + 10 live
+tests/           272 offline + 10 live
 desktop/         Tauri 2 shell + React UI (simple surface + optional panels, RTL)
 config/arc.toml  providers, routing, policy, budgets
 scripts/         bootstrap, start-server (detached), stop-server, run-cli, build-ui, probe_nvidia, make_icons

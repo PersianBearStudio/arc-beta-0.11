@@ -1,6 +1,6 @@
 # A.R.C — Architecture
 
-> Autonomous Reasoning Core. A local-first autonomous agent kernel for Windows 11.
+> Autonomous Reasoning Core. A local-first autonomous agent kernel for Windows 11, Linux and macOS.
 
 This document is the contract between the subsystems. Code follows this document; where
 reality differs, `PROJECT_STATUS.md` records the gap.
@@ -65,8 +65,14 @@ thread pool (`arc.runtime.blocking`) so the event loop is never stalled.
 The server can run entirely on a native Rust runtime, `arc-core.exe` (crate `arc-core`
 in `arc-rs/`). It speaks the same HTTP + WebSocket API and uses the same SQLite file
 (`data/arc.db`), so the React UI and every stored session work unchanged.
-`scripts/start-server.ps1` prefers it; `-Engine python` falls back to the FastAPI
-kernel described below.
+`scripts/start-server.ps1` (Windows) and `scripts/start-server.sh` (Linux / macOS)
+prefer it; `-Engine python` / `--engine python` falls back to the FastAPI kernel
+described below. The core is cross-platform: on Linux/macOS `shell_run` runs `bash`
+(falling back to `sh`), processes come from `ps` / `kill`, `app_launch` uses
+`xdg-open` / `open`, clipboard uses `wl-copy` / `xclip` / `xsel` / `pbcopy`,
+screenshots use `gnome-screenshot` / `scrot` / `grim` / `screencapture`, and browser
+discovery checks Chrome, Chromium, Edge and Brave in their standard locations and on
+`PATH`. TLS is rustls (no OpenSSL headers needed to build).
 
 | Module | Responsibility |
 | --- | --- |
@@ -78,7 +84,7 @@ kernel described below.
 | `agent.rs` | native tool-calling loop: system prompt, history, live reasoning/token/tool events, approval gate, repeat guard, mission trace |
 | `approvals.rs` | approval broker (`approval.requested` / `approval.decided`) |
 | `server.rs` | axum router: `/api/*`, `/ws`, `/ui`, access-token auth (`?token=` → `arc_token` cookie) |
-| `tools/` | the 42 tools: fs, shell, web, browser (CDP to Edge/Chrome), vision, git, memory, … |
+| `tools/` | the 42 tools: fs, shell, web, browser (CDP to Chrome/Edge/Chromium), vision, git, memory, … (Windows branches and POSIX branches behind `cfg`) |
 
 Events emitted during one turn: `turn.started`, `phase.changed`, `reasoning`,
 `token`, `task.updated` (also while a tool call is still being formed),

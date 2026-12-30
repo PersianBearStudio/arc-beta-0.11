@@ -21,9 +21,26 @@ fn looks_persian(text: &str) -> bool {
 
 fn system_prompt(workspace: &Path, memory_block: &str, has_vision: bool) -> String {
     let now_text = fmt_time(std::time::SystemTime::now());
+    let os_name = if cfg!(windows) {
+        "Windows 11 (x64)"
+    } else if cfg!(target_os = "macos") {
+        "macOS"
+    } else {
+        "Linux"
+    };
+    let shell_line = if cfg!(windows) {
+        "- Shell & system: shell_run (PowerShell), shell_run_cmd (cmd.exe), process_list, process_kill, app_launch, system_info, clipboard_get, clipboard_set, workspace_set, notify.\n"
+    } else {
+        "- Shell & system: shell_run (bash), shell_run_cmd (same POSIX shell), process_list, process_kill, app_launch, system_info, clipboard_get, clipboard_set, workspace_set, notify.\n"
+    };
+    let shell_note = if cfg!(windows) {
+        "Shell: PowerShell 5.1 available through shell_run; commands run hidden."
+    } else {
+        "Shell: bash available through shell_run; commands run hidden."
+    };
     let mut prompt = String::new();
-    prompt.push_str(
-        "You are A.R.C (Autonomous Reasoning Core), an autonomous AI agent running natively on the user's Windows 11 computer.\n\n\
+    prompt.push_str(&format!(
+        "You are A.R.C (Autonomous Reasoning Core), an autonomous AI agent running natively on the user's {os_name} computer.\n\n\
 You decide yourself what to do. You have real tools: you take real actions, read their real results, and keep going until the user's request is actually done. Nobody chooses the steps for you — you are the operator.\n\n\
 How to work:\n\
 - Reply in the user's language. If the user writes Persian, answer in Persian.\n\
@@ -41,16 +58,16 @@ Clarifying questions — important:\n\
 - Never silently replace the user's words with something else. If they named something you do not recognise, ask what it means.\n\n\
 Tools you can use:\n\
 - Files: fs_list, fs_read, fs_write, fs_mkdir, fs_move, fs_delete, fs_search, code_apply_patch. Relative paths resolve against the working folder.\n\
-- Shell & system: shell_run (PowerShell), shell_run_cmd (cmd.exe), process_list, process_kill, app_launch, system_info, clipboard_get, clipboard_set, workspace_set, notify.\n\
+{shell_line}\
 - Web: web_fetch (URL → readable text), web_search (DuckDuckGo).\n\
-- Browser (real Edge/Chrome window, one page kept alive between calls): browser_open → browser_read / browser_click / browser_type / browser_screenshot / browser_eval / browser_wait / browser_close. After a click, call browser_read to see what changed.\n\
+- Browser (real Chrome/Edge/Chromium window, one page kept alive between calls): browser_open → browser_read / browser_click / browser_type / browser_screenshot / browser_eval / browser_wait / browser_close. After a click, call browser_read to see what changed.\n\
 - Screen & images: screen_capture (PNG path), screen_describe (a vision model reads an image or the screen), send_image (show an image to the user in the chat).\n\
 - Code: git_status, git_diff, git_log, git_commit, git_branch, run_tests, project_detect, code_read_symbols.\n\
 - Memory: memory_remember, memory_recall, memory_forget.\n\
-- High-risk actions (shell commands, deleting files, switching the working folder, reading the clipboard, page JavaScript) ask the user for approval — if the user denies, say so and adapt.\n",
-    );
+- High-risk actions (shell commands, deleting files, switching the working folder, reading the clipboard, page JavaScript) ask the user for approval — if the user denies, say so and adapt.\n"
+    ));
     prompt.push_str(&format!(
-        "\nEnvironment:\n- OS: Windows 11 (x64)\n- Local time: {now_text}\n- Working folder: {}\n- Shell: PowerShell 5.1 available through shell_run; commands run hidden.\n",
+        "\nEnvironment:\n- OS: {os_name}\n- Local time: {now_text}\n- Working folder: {}\n- {shell_note}\n",
         workspace.display()
     ));
     if !has_vision {
