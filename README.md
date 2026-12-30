@@ -67,23 +67,24 @@ Most "AI agents" stop at the chat box. A.R.C is built to **operate the computer*
   - Access-token auth for tunnelled traffic (`?token=` → `arc_token` cookie) so the UI works behind a public link.
 - **Live thinking, everywhere** — the core sends `agent.status` events the moment anything changes, so the Thinking panel shows what the agent is doing *right now*: connecting to the model, sending the 42 tools, waiting for the first token (with a live wave, model chip, elapsed timer and progress pills), thinking as the reasoning streams, preparing a tool call, running a tool, writing the answer, or falling back to the next model — from the first moment of every new chat. Plus reasoning stream, tool-call previews (`task.updated` while the call is still being written), narration folding (`stream.reset`), live answer tokens, and the Thinking panel stays visible alongside the stream. After the turn the trace of the latest answer stays expanded in place.
 - **UI v3 — "Liquid Obsidian"** — Vazirmatn variable font bundled (no CDN), breathing Thinking panel, double-arc orb, sheen sweep while waiting, glowing live thought, step progress sweep, phase pills, avatar halo, streaming caret, plus `prefers-reduced-motion` support for every animation.
-- **Speed + accuracy routing** — the lead model is now `nvidia/nemotron-3.5-super-vl-120b-a12b` (quality 95, vision, live reasoning) with `qwen/qwen4-35b-a3b` and `nvidia/nemotron-3.5-lightning-30b-a3b` as fallbacks.
+- **Speed + accuracy routing** — after benchmarking all 33 models on the NVIDIA account, `nvidia/nemotron-3-ultra-550b-a55b` leads reasoning, coding and fast steps (quality 98, live reasoning, ~1.1 s replies) and `nvidia/nemotron-3.5-super-vl-120b-a12b` (vision + deep thinking) stays first in the vision role and second everywhere else; `qwen/qwen4-35b-a3b` and `nvidia/nemotron-3.5-lightning-30b-a3b` follow.
+- **Shell can never freeze a turn** — `shell_run` drains stdout/stderr with a deadline and kills the whole process tree on timeout, so a detached background child (like `cmd /c start …`) cannot hold the pipes open forever. Measured: the same command froze a turn for **18.7 minutes** before; now it returns in **1.4 s** and the turn finishes.
 - **Docs** — this bilingual README, a repaired `PROJECT_STATUS.md` / release notes (they had double-encoded Persian), and an architecture section for the Rust core.
 
 ### Measured on the real agent payload
 
-42 tool schemas + system prompt, NVIDIA NIM, `nemotron-3.5-super-vl-120b-a12b`, `reasoning_effort: "high"`:
+42 tool schemas + system prompt, NVIDIA NIM, `nemotron-3-ultra-550b-a55b`, `reasoning_effort: "high"`:
 
 | Scenario | Result |
 | --- | --- |
-| Tool call (read a file) | **1.0 – 1.8 s** |
-| Final Persian reply after the tool result | **2 – 3 s** |
-| Whole mission: "read this file and tell me what's in it" | **3.6 s** end-to-end |
-| Whole mission: create file → write → read → report (3 tools) | **6 – 8 s** |
-| Live reasoning streamed on every call | ✅ (visible in the Thinking panel from ~1 s) |
-| Streaming answer tokens | 52 – 73 chunks per reply, all before the stored row |
+| Persian greeting, end-to-end (live reasoning + answer streamed) | **1.9 s** |
+| Tool call (`system_info`) → tool result → final Persian reply | **4.6 s** |
+| Text suite (math, code, tool loop, instruction following, 3 chat rounds) | **all passed** |
+| Live reasoning streamed on every call | ✅ (visible in the Thinking panel from ~1.5 s) |
+| `nvidia/nemotron-3.5-super-vl-120b-a12b` fallback (vision + deep thinking) | 3.9 – 7.4 s per reply, GPQA-Diamond 89.5 |
+| `shell_run` with a detached background child | **1.4 s** (was 18.7 minutes) |
 
-> For comparison, the previous lead model (Laguna XS 2.1) took 30 – 100 s per step on the same payload. It is still in the models table, just not in the default routing.
+> All 33 models on the NVIDIA account were benchmarked live. The strongest on paper — Kimi K3.1 Pro (1M context, 3T-class multimodal, Terminal-Bench 4.0 65.7%) — never sent a token in 200 s; Step-5-Preview also timed out, GLM-5.3 Flash needs ~30 s before headers, Laguna XS 2.1 took 240 s for a small function that still failed, Gemma 3 and Cosmos Reason 2 return 404, Ising Calibration is degraded. Ultra 550B was the fastest model that still thinks out loud.
 
 ### Screenshots
 
@@ -276,9 +277,9 @@ The default routing in `config/arc.toml`:
 
 ```toml
 [routing]
-reasoning = ["nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b", "nvidia/qwen/qwen4-35b-a3b", "nvidia/nvidia/nemotron-3.5-lightning-30b-a3b"]
-coding    = ["nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b", "nvidia/qwen/qwen4-35b-a3b", "nvidia/nvidia/nemotron-3.5-lightning-30b-a3b"]
-fast      = ["nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b", "nvidia/nvidia/nemotron-3.5-lightning-30b-a3b"]
+reasoning = ["nvidia/nvidia/nemotron-3-ultra-550b-a55b", "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b", "nvidia/qwen/qwen4-35b-a3b", "nvidia/nvidia/nemotron-3.5-lightning-30b-a3b"]
+coding    = ["nvidia/nvidia/nemotron-3-ultra-550b-a55b", "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b", "nvidia/qwen/qwen4-35b-a3b", "nvidia/nvidia/nemotron-3.5-lightning-30b-a3b"]
+fast      = ["nvidia/nvidia/nemotron-3-ultra-550b-a55b", "nvidia/nvidia/nemotron-3.5-lightning-30b-a3b"]
 vision    = ["nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"]
 ```
 
@@ -431,23 +432,24 @@ Proprietary — this beta is distributed for evaluation. The owner may relicense
   - احراز هویت با توکن برای ترافیک تونل‌شده (`?token=` ← کوکی `arc_token`) تا UI از پشت لینک عمومی هم کار کند.
 - **فکر کردن زنده، همه‌جا** — هسته از همان لحظه‌ی ارسال رویدادهای `agent.status` را می‌فرستد، پس پنل Thinking نشان می‌دهد عامل *همین حالا* چه کار می‌کند: اتصال به مدل، ارسال ۴۲ ابزار، انتظار اولین توکن (با موج زنده، چیپ مدل، شمارنده‌ی زمان و مراحل پیشرفت)، اندیشیدن همراه با استریم reasoning، آماده‌سازی ابزار، اجرای ابزار، نوشتن پاسخ یا رفتن به مدل بعدی — برای هر چت جدید از اولین لحظه. به‌علاوه استریم reasoning، پیش‌نمایش تصمیم ابزار (`task.updated` وقتی مدل هنوز دارد آرگومان‌ها را می‌نویسد)، جمع‌شدن جمله‌های میانی در جریان فکر (`stream.reset`)، استریم توکن‌های جواب، و ماندن پنل Thinking کنار متن استریم. بعد از پایان هم trace آخرین جواب باز و سر جایش می‌ماند.
 - **رابط کاربری v3 — «Liquid Obsidian»** — فونت وزیرمتن bundle شد (بدون CDN)، پنل Thinking نفس می‌کشد، orb دوکمانه، نوار نور در حالت انتظار، فکر زنده‌ی درخشان، خط جاروب روی step در حال اجرا، قرص فازها، هاله‌ی آواتار، کرسر درخشان استریم، و پشتیبانی از `prefers-reduced-motion` برای همه‌ی انیمیشن‌ها.
-- **مسیریابی سریع + دقیق** — مدل اصلی حالا `nvidia/nemotron-3.5-super-vl-120b-a12b` است (کیفیت ۹۵، بینایی، استدلال زنده) با جایگزین‌های `qwen/qwen4-35b-a3b` و `nvidia/nemotron-3.5-lightning-30b-a3b`.
+- **مسیریابی سریع + دقیق** — بعد از سنجیدن هر ۳۳ مدل اکانت NVIDIA، حالا `nvidia/nemotron-3-ultra-550b-a55b` رهبر استدلال، کدنویسی و گام‌های سریع است (کیفیت ۹۸، استدلال زنده، جواب ~۱٫۱ ثانیه‌ای) و `nvidia/nemotron-3.5-super-vl-120b-a12b` (بینایی + استدلال عمیق) در نقش بینایی اول و در بقیه نقش‌ها دوم می‌ماند؛ `qwen/qwen4-35b-a3b` و `nvidia/nemotron-3.5-lightning-30b-a3b` پشت سرشان هستند.
+- **شل دیگر هیچ نوبتی را قفل نمی‌کند** — `shell_run` خروجی را با مهلت می‌خواند و در timeout کل درخت پردازه را می‌کشد، پس فرزند پس‌زمینه‌ای مثل `cmd /c start …` نمی‌تواند لوله‌ها را باز نگه دارد و نوبت را بی‌نهایت معلق کند. اندازه‌گیری: همین دستور قبلاً یک نوبت را **۱۸٫۷ دقیقه** قفل کرده بود؛ حالا در **۱٫۴ ثانیه** برمی‌گردد و نوبت تمام می‌شود.
 - **مستندات** — همین README دوزبانه، اصلاح کدگذاری `PROJECT_STATUS.md` و یادداشت انتشار (فارسی‌شان دوبار encode شده بود) و بخش معماری هسته‌ی Rust.
 
 ### اندازه‌گیری روی payload واقعی ایجنت
 
-۴۲ ابزار + پرامپت سیستم، NVIDIA NIM، مدل `nemotron-3.5-super-vl-120b-a12b`، با `reasoning_effort: "high"`:
+۴۲ ابزار + پرامپت سیستم، NVIDIA NIM، مدل `nemotron-3-ultra-550b-a55b`، با `reasoning_effort: "high"`:
 
 | سناریو | نتیجه |
 | --- | --- |
-| صدا زدن ابزار (خواندن فایل) | **۱٫۰ تا ۱٫۸ ثانیه** |
-| جواب نهایی فارسی بعد از نتیجه‌ی ابزار | **۲ تا ۳ ثانیه** |
-| کل ماموریت: «این فایل را بخوان و بگو چی توش است» | **۳٫۶ ثانیه** از اول تا آخر |
-| کل ماموریت: ساخت فایل ← نوشتن ← خواندن ← گزارش (۳ ابزار) | **۶ تا ۸ ثانیه** |
-| استریم زنده‌ی فکر در هر فراخوانی | ✅ (از حدود ثانیه‌ی ۱ در پنل Thinking) |
-| توکن‌های جواب | ۵۲ تا ۷۳ تکه در هر جواب، همه قبل از ذخیره‌ی نهایی |
+| سلام فارسی، از اول تا آخر (استریم زنده‌ی فکر + جواب) | **۱٫۹ ثانیه** |
+| صدا زدن ابزار (`system_info`) ← نتیجه‌ی ابزار ← جواب نهایی فارسی | **۴٫۶ ثانیه** |
+| مجموعه‌ی متنی (ریاضی، کد، حلقه‌ی ابزار، پیروی از دستور، ۳ نوبت چت) | **همه قبول** |
+| استریم زنده‌ی فکر در هر فراخوانی | ✅ (از حدود ثانیه‌ی ۱٫۵ در پنل Thinking) |
+| پشتیبان `nvidia/nemotron-3.5-super-vl-120b-a12b` (بینایی + استدلال عمیق) | ۳٫۹ تا ۷٫۴ ثانیه هر جواب، GPQA-Diamond ۸۹٫۵ |
+| `shell_run` با فرزند پس‌زمینه‌ی جداشده | **۱٫۴ ثانیه** (قبلاً ۱۸٫۷ دقیقه) |
 
-> برای مقایسه، مدل اصلی قبلی (Laguna XS 2.1) روی همین payload هر مرحله ۳۰ تا ۱۰۰ ثانیه طول می‌داد. هنوز در جدول مدل‌ها هست، فقط دیگر در مسیریابی پیش‌فرض نیست.
+> هر ۳۳ مدل اکانت NVIDIA زنده سنجیده شدند. قوی‌ترین روی کاغذ — Kimi K3.1 Pro (کانتکست ۱M، چندوجهی ۳T-class، Terminal-Bench 4.0 برابر ۶۵٫۷٪) — در ۲۰۰ ثانیه حتی یک توکن هم نفرستاد؛ Step-5-Preview هم timeout خورد، GLM-5.3 Flash قبل از هدرها ~۳۰ ثانیه می‌خواهد، Laguna XS 2.1 برای یک تابع کوچک ۲۴۰ ثانیه گرفت و باز هم درست نبود، Gemma 3 و Cosmos Reason 2 خطای ۴۰۴ می‌دهند و Ising Calibration degraded است. Ultra 550B سریع‌ترین مدلی بود که هنوز بلند فکر می‌کند.
 
 ### تصاویر
 
@@ -640,9 +642,9 @@ A.R.C با هر endpoint سازگار با OpenAI حرف می‌زند. پیکر
 
 ```toml
 [routing]
-reasoning = ["nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b", "nvidia/qwen/qwen4-35b-a3b", "nvidia/nvidia/nemotron-3.5-lightning-30b-a3b"]
-coding    = ["nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b", "nvidia/qwen/qwen4-35b-a3b", "nvidia/nvidia/nemotron-3.5-lightning-30b-a3b"]
-fast      = ["nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b", "nvidia/nvidia/nemotron-3.5-lightning-30b-a3b"]
+reasoning = ["nvidia/nvidia/nemotron-3-ultra-550b-a55b", "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b", "nvidia/qwen/qwen4-35b-a3b", "nvidia/nvidia/nemotron-3.5-lightning-30b-a3b"]
+coding    = ["nvidia/nvidia/nemotron-3-ultra-550b-a55b", "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b", "nvidia/qwen/qwen4-35b-a3b", "nvidia/nvidia/nemotron-3.5-lightning-30b-a3b"]
+fast      = ["nvidia/nvidia/nemotron-3-ultra-550b-a55b", "nvidia/nvidia/nemotron-3.5-lightning-30b-a3b"]
 vision    = ["nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"]
 ```
 

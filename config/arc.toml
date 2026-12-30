@@ -61,12 +61,12 @@ max_retries = 2
 # a token budget that starves the answer is the worst of both.
 reasoning_effort = "none"
 
-  # ---- Primary brain: Laguna XS 2.1 ----
-  # Chosen by the user to replace Nemotron as the lead model. Verified live on
-  # this account: Persian chat, correct tool calls (~0.8 s), no vision (the
-  # endpoint rejects images with "multimodal processing is not enabled"), so
-  # vision stays on the Nemotron VL model below.
-  # Reasoning: always on. On NVIDIA NIM the real switch for laguna is
+  # ---- Coding specialist: Laguna XS 2.1 ----
+  # Kept in the table but never in the default routing: measured on this account
+  # it needs ~11 s for a tool call, 89 s for a simple math question and 240 s for
+  # a small Python function that still did not run. No vision either (the
+  # endpoint rejects images with "multimodal processing is not enabled").
+  # Reasoning: on NVIDIA NIM the real switch for laguna is
   # chat_template_kwargs.enable_thinking (reasoning_effort is ignored by this
   # model): without it the endpoint returns 0 reasoning tokens. With it the model
   # emits reasoning_content and decides itself how much to think. If the hidden
@@ -116,17 +116,25 @@ reasoning_effort = "none"
   reasoning_effort = "none"
   quality = 92
 
-  # ---- Heavy reasoning fallback (Nemotron) ----
+  # ---- Lead brain: Nemotron 3 Ultra 550B (A55B) ----
+  # Fastest reliable reasoner on this account: 1.1 s for a Persian chat reply,
+  # 1.2 s for a correct Python function, 2.2 s for the final answer after a tool
+  # result, 1.5 s for a three-bullet instruction — every text test passed, and it
+  # streams its reasoning live (1.7 s for the math question with 598 chars of
+  # thinking). With reasoning_effort "none" it answers in 1.0 s but sends no
+  # reasoning_content, so "high" is what keeps the Thinking panel alive.
+  # No vision: the endpoint answers images with "multimodal processing is not
+  # enabled", so screenshots stay on Super VL below.
   [[providers.models]]
   id = "nvidia/nemotron-3-ultra-550b-a55b"
   label = "Nemotron 3 Ultra 550B (A55B)"
-  roles = ["reasoning", "coding"]
+  roles = ["reasoning", "coding", "fast"]
   context_window = 131072
   max_output_tokens = 16384
   supports_tools = true
   supports_streaming = true
   supports_reasoning = true
-  reasoning_effort = "none"
+  reasoning_effort = "high"
   quality = 98
 
   # ---- Fast fallback for cheap steps ----
@@ -167,16 +175,23 @@ reasoning_effort = "none"
 # Routing. Leave empty to auto-derive from model `roles` (ordered by quality).
 # First entry wins; the rest are the fallback chain.
 #
-# Nemotron 3.5 Super VL 120B leads every role: measured on the real 42-tool
-# agent payload it answers a tool call in ~1.0-1.8 s and a final reply in ~2-3 s
-# while streaming its reasoning live (quality 95, and it is the only model here
-# with vision). Qwen4 35B and Lightning 30B are the fallbacks; Laguna XS 2.1 is
-# still listed in the models table but is ~20x slower on this account.
+# Nemotron 3 Ultra 550B leads reasoning, coding and fast: it is the fastest model
+# on this account that still thinks out loud (1.1 s chat, 1.2 s code, 2.2 s after
+# a tool result, reasoning streamed on every call) and it passed every text test
+# (math, code, tool loop, instruction following, 3/3 chat rounds).
+# Nemotron 3.5 Super VL 120B is second — it is the only model with working vision
+# and the deepest thinker (GPQA-Diamond 89.5), but 4-7 s per reply and on the real
+# 42-tool payload it sometimes spends the whole 4000-token budget on reasoning
+# (41.7 s, empty content, finish=length). Qwen4 35B and Lightning 30B follow.
+# Measured dead on this account and therefore never routed: Kimi K3.1 Pro and
+# Step-5-Preview (200 s without a single token), MiniMax M3.1 Flash (timeout),
+# GLM-5.3 Flash (~30 s before headers on every call), Laguna XS 2.1 (240 s),
+# Gemma 3 and Cosmos Reason 2 (404), Ising Calibration (degraded).
 # -----------------------------------------------------------------------------
 [routing]
-reasoning = ["nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b", "nvidia/qwen/qwen4-35b-a3b", "nvidia/nvidia/nemotron-3.5-lightning-30b-a3b"]
-coding    = ["nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b", "nvidia/qwen/qwen4-35b-a3b", "nvidia/nvidia/nemotron-3.5-lightning-30b-a3b"]
-fast      = ["nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b", "nvidia/nvidia/nemotron-3.5-lightning-30b-a3b"]
+reasoning = ["nvidia/nvidia/nemotron-3-ultra-550b-a55b", "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b", "nvidia/qwen/qwen4-35b-a3b", "nvidia/nvidia/nemotron-3.5-lightning-30b-a3b"]
+coding    = ["nvidia/nvidia/nemotron-3-ultra-550b-a55b", "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b", "nvidia/qwen/qwen4-35b-a3b", "nvidia/nvidia/nemotron-3.5-lightning-30b-a3b"]
+fast      = ["nvidia/nvidia/nemotron-3-ultra-550b-a55b", "nvidia/nvidia/nemotron-3.5-lightning-30b-a3b"]
 vision    = ["nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"]
 embedding = ["nvidia/nvidia/nemotron-3.5-embed-8b"]
 

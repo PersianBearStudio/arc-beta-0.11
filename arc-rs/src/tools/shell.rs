@@ -42,34 +42,35 @@ pub async fn run_command(
         command.creation_flags(CREATE_NO_WINDOW);
     }
     let mut child = command.spawn().map_err(|e| format!("cannot start {program}: {e}"))?;
-    let mut stdout = child.stdout.take();
-    let mut stderr = child.stderr.take();
-    let out_task = tokio::spawn(async move {
-        let mut buf = Vec::new();
-        if let Some(pipe) = stdout.as_mut() {
-            let _ = pipe.read_to_end(&mut buf).await;
-        }
-        buf
-    });
-    let err_task = tokio::spawn(async move {
-        let mut buf = Vec::new();
-        if let Some(pipe) = stderr.as_mut() {
-            let _ = pipe.read_to_end(&mut buf).await;
-        }
-        buf
-    });
+    let pid = child.id();
+    let out_buf = Arc::new(tokio::sync::Mutex::new(Vec::new()));
+    let err_buf = Arc::new(tokio::sync::Mutex::new(Vec::new()));
+    let mut out_task = tokio::spawn(read_pipe(child.stdout.take(), out_buf.clone()));
+    let mut err_task = tokio::spawn(read_pipe(child.stderr.take(), err_buf.clone()));
     let mut timed_out = false;
     let status = match tokio::time::timeout(Duration::from_secs(timeout_s.max(1)), child.wait()).await {
         Ok(result) => result.map_err(|e| format!("wait failed: {e}"))?,
         Err(_) => {
             timed_out = true;
+            kill_tree(pid).await;
             let _ = child.kill().await;
             let _ = child.wait().await;
             std::process::ExitStatus::default()
         }
     };
-    let out_bytes = out_task.await.unwrap_or_default();
-    let err_bytes = err_task.await.unwrap_or_default();
+    // A detached grandchild (for example `cmd /c start ...`) inherits the pipes and
+    // can keep them open after the child exits. Drain what arrived, then stop waiting.
+    let drained = tokio::time::timeout(Duration::from_millis(1200), async {
+        let _ = (&mut out_task).await;
+        let _ = (&mut err_task).await;
+    })
+    .await;
+    if drained.is_err() {
+        out_task.abort();
+        err_task.abort();
+    }
+    let out_bytes = out_buf.lock().await.clone();
+    let err_bytes = err_buf.lock().await.clone();
     Ok(CommandOutput {
         code: status.code().unwrap_or(-1),
         stdout: String::from_utf8_lossy(&out_bytes).to_string(),
@@ -77,6 +78,40 @@ pub async fn run_command(
         timed_out,
     })
 }
+
+async fn read_pipe<R: tokio::io::AsyncRead + Unpin>(
+    pipe: Option<R>,
+    buf: Arc<tokio::sync::Mutex<Vec<u8>>>,
+) {
+    let Some(pipe) = pipe else { return };
+    let mut reader = tokio::io::BufReader::new(pipe);
+    let mut chunk = [0u8; 8192];
+    loop {
+        match reader.read(&mut chunk).await {
+            Ok(0) | Err(_) => break,
+            Ok(n) => buf.lock().await.extend_from_slice(&chunk[..n]),
+        }
+    }
+}
+
+/// Kill the whole process tree so a timed-out command cannot leave children holding the pipes.
+#[cfg(windows)]
+async fn kill_tree(pid: Option<u32>) {
+    let Some(pid) = pid else { return };
+    let mut cmd = tokio::process::Command::new("taskkill");
+    cmd.args(["/PID", &pid.to_string(), "/T", "/F"]);
+    cmd.stdin(Stdio::null());
+    cmd.stdout(Stdio::null());
+    cmd.stderr(Stdio::null());
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    let _ = tokio::time::timeout(Duration::from_secs(5), cmd.status()).await;
+}
+
+#[cfg(not(windows))]
+async fn kill_tree(_pid: Option<u32>) {}
 
 #[cfg(windows)]
 fn powershell(script: &str) -> Vec<String> {
