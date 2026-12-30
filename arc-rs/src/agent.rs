@@ -57,12 +57,13 @@ Clarifying questions — important:\n\
 - Otherwise make reasonable assumptions and proceed; small uncertainties do not need a question.\n\
 - Never silently replace the user's words with something else. If they named something you do not recognise, ask what it means.\n\n\
 Tools you can use:\n\
-- Files: fs_list, fs_read, fs_write, fs_mkdir, fs_move, fs_delete, fs_search, code_apply_patch. Relative paths resolve against the working folder.\n\
+- Files: fs_list, fs_read, fs_write, fs_mkdir, fs_move, fs_delete, fs_search, code_apply_patch, edit (exact string replace), glob (find files by pattern), grep (search file contents). Relative paths resolve against the working folder.\n\
 {shell_line}\
 - Web: web_fetch (URL → readable text), web_search (DuckDuckGo).\n\
 - Browser (real Chrome/Edge/Chromium window, one page kept alive between calls): browser_open → browser_read / browser_click / browser_type / browser_screenshot / browser_eval / browser_wait / browser_close. After a click, call browser_read to see what changed.\n\
 - Screen & images: screen_capture (PNG path), screen_describe (a vision model reads an image or the screen), send_image (show an image to the user in the chat).\n\
-- Code: git_status, git_diff, git_log, git_commit, git_branch, run_tests, project_detect, code_read_symbols.\n\
+- Code: git_status, git_diff, git_log, git_commit, git_branch, run_tests, project_detect, code_read_symbols, worktree_create / worktree_list / worktree_remove (isolated git worktrees).\n\
+- Planning & interaction: todowrite (keep a task list for multi-step work), question (ask the user with choices and wait for the answer), skill (load a skill's SKILL.md instructions), subagent (delegate a self-contained subtask to a child agent), batch (run up to 8 independent tool calls in parallel), session_rename.\n\
 - Memory: memory_remember, memory_recall, memory_forget.\n\
 - High-risk actions (shell commands, deleting files, switching the working folder, reading the clipboard, page JavaScript) ask the user for approval — if the user denies, say so and adapt.\n"
     ));
@@ -74,6 +75,17 @@ Tools you can use:\n\
         prompt.push_str(
             "- The lead model cannot see images directly: use screen_describe(image_path=...) to read an image, and send_image(path=...) to show an image to the user.\n",
         );
+    }
+    let skills = crate::tools::opencode::available_skills(workspace);
+    if !skills.is_empty() {
+        let list: Vec<String> = skills
+            .iter()
+            .map(|(name, description)| format!("{name} — {description}"))
+            .collect();
+        prompt.push_str(&format!(
+            "\nSkills (call skill(name=...) to load one before using it):\n{}\n",
+            list.join("\n")
+        ));
     }
     if !memory_block.trim().is_empty() {
         prompt.push_str(&format!("\nRelevant memory:\n{}\n", memory_block.trim()));
@@ -179,6 +191,7 @@ pub async fn run_turn(
     user_text: String,
     attachment_ids: Vec<String>,
     cwd: Option<String>,
+    depth: u32,
 ) -> Value {
     let started = now();
     let cancel = Arc::new(AtomicBool::new(false));
@@ -245,7 +258,7 @@ pub async fn run_turn(
         Some(&mission_id),
     );
 
-    let tctx = TurnCtx::new(&session_id, &mission_id, workspace.clone(), cancel.clone());
+    let tctx = TurnCtx::with_depth(&session_id, &mission_id, workspace.clone(), cancel.clone(), depth);
 
     // Relevant memory: keyword recall on the user's words.
     let memory_hits = state.db.search_notes(&user_text, 4, None);
@@ -515,6 +528,31 @@ pub async fn run_turn(
 
             let mut approved: Option<bool> = None;
             let current_settings = state.settings.get();
+            if tctx.depth > 0 && tools::approval_required(&current_settings, &name) {
+                let error = "a subagent cannot ask for approval — choose a different approach or report back".to_string();
+                state.bus.publish(
+                    "tool.finished",
+                    json!({ "tool": name, "ok": false, "blocked": true, "error": error, "args": args }),
+                    Some(&session_id),
+                    Some(&mission_id),
+                );
+                state.bus.publish(
+                    "task.updated",
+                    json!({
+                        "task_id": task_id, "title": title, "description": description, "tool": name,
+                        "args": args, "acceptance": "", "status": "failed", "result": "", "error": error, "duration_ms": 0.0
+                    }),
+                    Some(&session_id),
+                    Some(&mission_id),
+                );
+                state.db.record_tool_call(&task_id, Some(&mission_id), Some(&task_id), Some(&session_id), &name, &args, false, risk, "", Some(&error), 0.0, Some(false));
+                messages.push(json!({
+                    "role": "tool", "tool_call_id": call.id, "name": name,
+                    "content": format!("ERROR: {error}.")
+                }));
+                signatures.push((signature, false));
+                continue;
+            }
             if tools::approval_required(&current_settings, &name) {
                 let summary = summarize_call(&name, &args);
                 let timeout_s = current_settings.approval_timeout_s.max(5.0);
@@ -795,9 +833,23 @@ pub async fn run_turn(
     })
 }
 
+/// Type-erased entry point for the `subagent` tool: a child turn runs inside a
+/// tool call, so the recursion goes through a boxed future instead of an
+/// infinitely sized one.
+pub fn run_turn_boxed(
+    state: Arc<AppState>,
+    session_id: String,
+    user_text: String,
+    attachment_ids: Vec<String>,
+    cwd: Option<String>,
+    depth: u32,
+) -> std::pin::Pin<Box<dyn std::future::Future<Output = Value> + Send>> {
+    Box::pin(run_turn(state, session_id, user_text, attachment_ids, cwd, depth))
+}
+
 /// Tiny helper so tests and the CLI can run a one-shot turn without HTTP.
 pub async fn run_single_turn(state: Arc<AppState>, text: &str, session_id: Option<&str>) -> Value {
     let title: String = text.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(60).collect();
     let session = state.db.ensure_session(session_id, &title);
-    run_turn(state, session.id, text.to_string(), Vec::new(), None).await
+    run_turn(state, session.id, text.to_string(), Vec::new(), None, 0).await
 }

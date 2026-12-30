@@ -46,7 +46,7 @@ Most "AI agents" stop at the chat box. A.R.C is built to **operate the computer*
 
 | | |
 | --- | --- |
-| ⚡ **Native Rust core** | `arc-rs/` is the default runtime: axum + tokio + reqwest + rusqlite. Same HTTP/WebSocket API and the same SQLite file as the Python kernel, so the UI and every saved session just work. ~8,200 lines, 42 tools, native tool-calling loop. |
+| ⚡ **Native Rust core** | `arc-rs/` is the default runtime: axum + tokio + reqwest + rusqlite. Same HTTP/WebSocket API and the same SQLite file as the Python kernel, so the UI and every saved session just work. ~10,200 lines, 54 tools, native tool-calling loop. |
 | 🧠 **Live thinking** | Every model call streams its `reasoning_content` into the Thinking panel token by token, the moment a tool call is being formed it appears as a live step, the narration between steps folds into the same thought flow, and the answer itself streams below it — never "after the fact". |
 | 🖱 **It operates the machine** | Files, bash (Linux/macOS) or PowerShell / cmd (Windows), processes, clipboard, web, a real Chrome/Edge/Chromium driven over CDP, screenshots, vision questions, git, tests, long-term memory. |
 | 🎨 **A cockpit, not a text box** | React 18 + TypeScript + Vite 6 UI (Tauri 2 desktop shell): Persian-first RTL with Vazirmatn, English mirror, spotlight hero, living composer, interleaved thought/step timeline, verdict card, approval cards, model picker, workspace picker, command palette. |
@@ -65,7 +65,7 @@ Most "AI agents" stop at the chat box. A.R.C is built to **operate the computer*
   - SQLite store that now **creates the complete schema on a fresh install** (22 tables + FTS5), so a brand-new clone works out of the box.
   - Turns run detached from the HTTP request: a client timeout no longer kills the turn, and stale missions are marked failed on restart.
   - Access-token auth for tunnelled traffic (`?token=` → `arc_token` cookie) so the UI works behind a public link.
-- **Live thinking, everywhere** — the core sends `agent.status` events the moment anything changes, so the Thinking panel shows what the agent is doing *right now*: connecting to the model, sending the 42 tools, waiting for the first token (with a live wave, model chip, elapsed timer and progress pills), thinking as the reasoning streams, preparing a tool call, running a tool, writing the answer, or falling back to the next model — from the first moment of every new chat. Plus reasoning stream, tool-call previews (`task.updated` while the call is still being written), narration folding (`stream.reset`), live answer tokens, and the Thinking panel stays visible alongside the stream. After the turn the trace of the latest answer stays expanded in place.
+- **Live thinking, everywhere** — the core sends `agent.status` events the moment anything changes, so the Thinking panel shows what the agent is doing *right now*: connecting to the model, sending the 54 tools, waiting for the first token (with a live wave, model chip, elapsed timer and progress pills), thinking as the reasoning streams, preparing a tool call, running a tool, writing the answer, or falling back to the next model — from the first moment of every new chat. Plus reasoning stream, tool-call previews (`task.updated` while the call is still being written), narration folding (`stream.reset`), live answer tokens, and the Thinking panel stays visible alongside the stream. After the turn the trace of the latest answer stays expanded in place.
 - **UI v3 — "Liquid Obsidian"** — Vazirmatn variable font bundled (no CDN), breathing Thinking panel, double-arc orb, sheen sweep while waiting, glowing live thought, step progress sweep, phase pills, avatar halo, streaming caret, plus `prefers-reduced-motion` support for every animation.
 - **Speed + accuracy routing** — after benchmarking all 33 models on the NVIDIA account, `nvidia/nemotron-3-ultra-550b-a55b` leads reasoning, coding and fast steps (quality 98, live reasoning, ~1.1 s replies) and `nvidia/nemotron-3.5-super-vl-120b-a12b` (vision + deep thinking) stays first in the vision role and second everywhere else; `qwen/qwen4-35b-a3b` and `nvidia/nemotron-3.5-lightning-30b-a3b` follow.
 - **Shell can never freeze a turn** — `shell_run` drains stdout/stderr with a deadline and kills the whole process tree on timeout, so a detached background child (like `cmd /c start …`) cannot hold the pipes open forever. Measured: the same command froze a turn for **18.7 minutes** before; now it returns in **1.4 s** and the turn finishes.
@@ -120,7 +120,7 @@ flowchart LR
         SRV["axum server<br/>/api · /ws · /ui"]
         AG["agent loop<br/>native tool calling"]
         LLM["LLM client<br/>SSE streaming + fallbacks"]
-        TOOLS["42 tools<br/>fs · shell · web · browser · vision · git · memory"]
+        TOOLS["54 tools<br/>fs · shell · web · browser · vision · git · memory · agents"]
         DB[("SQLite<br/>data/arc.db")]
         BUS["event bus<br/>reasoning · tokens · steps"]
     end
@@ -211,7 +211,7 @@ bash scripts/build-core.sh         # → bin/arc-core
 ./bin/arc-core serve --port 8760   # or just ./scripts/start-server.sh
 ```
 
-> **What works on Linux:** the native Rust core is the default engine — all 42 tools with native `bash` (`shell_run`), `ps`-based process listing, `xdg-open`, Wayland/X11 clipboard (`wl-copy` / `xclip` / `xsel`), `gnome-screenshot` / `scrot` / `grim` / ImageMagick capture, Chrome/Chromium/Edge over CDP, the full web / vision / git / memory toolset, the HTTP + WebSocket API and the bilingual UI. Windows-only extras (UI Automation tree, virtual cursor, SAPI voices) report themselves as unavailable instead of failing. The Python kernel stays as a fallback (`--engine python`).
+> **What works on Linux:** the native Rust core is the default engine — all 54 tools with native `bash` (`shell_run`), `ps`-based process listing, `xdg-open`, Wayland/X11 clipboard (`wl-copy` / `xclip` / `xsel`), `gnome-screenshot` / `scrot` / `grim` / ImageMagick capture, Chrome/Chromium/Edge over CDP, the full web / vision / git / memory toolset, the HTTP + WebSocket API and the bilingual UI. Windows-only extras (UI Automation tree, virtual cursor, SAPI voices) report themselves as unavailable instead of failing. The Python kernel stays as a fallback (`--engine python`).
 
 #### 🪟 Windows — one command
 
@@ -300,11 +300,11 @@ flowchart LR
 - Point the app at it: `python scripts/configure_relay.py --url https://arc-relay.<you>.workers.dev --token <client-token>` and commit `config/arc.toml`. It adds an `arc` provider and appends it to `[routing]` as a fallback.
 - Anyone who brings their own `NVIDIA_API_KEY` keeps talking to NVIDIA directly; everyone else automatically falls through to the relay (providers without a key are skipped).
 
-### The 42 tools
+### The 54 tools
 
 | Group | Tools |
 | --- | --- |
-| **Files** (7) | `fs_list` · `fs_read` · `fs_write` · `fs_mkdir` · `fs_move` · `fs_delete` · `fs_search` |
+| **Files** (10) | `fs_list` · `fs_read` · `fs_write` · `fs_mkdir` · `fs_move` · `fs_delete` · `fs_search` · `edit` · `glob` · `grep` |
 | **Code** (3) | `code_apply_patch` · `code_read_symbols` · `run_tests` |
 | **Shell & system** (8) | `shell_run` · `shell_run_cmd` · `process_list` · `process_kill` · `app_launch` · `system_info` · `workspace_set` · `notify` |
 | **Clipboard** (2) | `clipboard_get` · `clipboard_set` |
@@ -313,8 +313,13 @@ flowchart LR
 | **Vision** (3) | `screen_capture` · `send_image` · `screen_describe` |
 | **Git & projects** (6) | `git_status` · `git_diff` · `git_log` · `git_commit` · `git_branch` · `project_detect` |
 | **Memory** (3) | `memory_remember` · `memory_recall` · `memory_forget` |
+| **Planning & interaction** (4) | `todowrite` · `question` · `skill` · `session_rename` |
+| **Automation** (2) | `subagent` · `batch` |
+| **Worktrees** (3) | `worktree_create` · `worktree_list` · `worktree_remove` |
 
 High-risk tools (`shell_run`, `shell_run_cmd`, `fs_delete`, `process_kill`, `workspace_set`, `clipboard_get`, `browser_eval`, `memory_forget`) raise an approval card and wait for a human decision (with a timeout).
+
+The OpenCode-parity tools (`edit`, `glob`, `grep`, `todowrite`, `question`, `skill`, `subagent`, `batch`, `worktree_*`, `session_rename`) ship in the native Rust core. `question` opens an answer card in the UI (options plus free text) and waits for the reply; `subagent` runs a child session one level deep; `batch` runs up to eight independent tool calls in parallel.
 
 ### Platform support
 
@@ -411,7 +416,7 @@ Proprietary — this beta is distributed for evaluation. The owner may relicense
 
 | | |
 | --- | --- |
-| ⚡ **هسته‌ی بومی Rust** | `arc-rs/` حالا موتور پیش‌فرض است: axum + tokio + reqwest + rusqlite. همان API و همان دیتابیس SQLite هسته‌ی پایتون را دارد، پس UI و همه‌ی گفتگوهای ذخیره‌شده بدون تغییر کار می‌کنند. حدود ۸٬۲۰۰ خط کد، ۴۲ ابزار، حلقه‌ی native tool-calling. |
+| ⚡ **هسته‌ی بومی Rust** | `arc-rs/` حالا موتور پیش‌فرض است: axum + tokio + reqwest + rusqlite. همان API و همان دیتابیس SQLite هسته‌ی پایتون را دارد، پس UI و همه‌ی گفتگوهای ذخیره‌شده بدون تغییر کار می‌کنند. حدود ۱۰٬۲۰۰ خط کد، ۵۴ ابزار، حلقه‌ی native tool-calling. |
 | 🧠 **فکر کردنِ زنده** | هر فراخوانی مدل `reasoning_content` خود را توکن‌به‌توکن در پنل Thinking استریم می‌کند؛ همان لحظه که تصمیم به صدا زدن ابزار گرفته می‌شود به‌صورت یک step زنده ظاهر می‌شود؛ جمله‌های میانی بین مراحل در همان جریان فکر می‌نشیند و متن جواب هم زیرش استریم می‌شود — نه اینکه بعد از تمام شدن نشان داده شود. |
 | 🖱 **واقعاً کامپیوتر را می‌گرداند** | فایل، bash (لینوکس/مک) یا PowerShell و cmd (ویندوز)، پردازه‌ها، کلیپ‌بورد، وب، مرورگر واقعی Chrome/Edge/Chromium روی CDP، اسکرین‌شات، سؤال بینایی، گیت، تست و حافظه‌ی بلندمدت. |
 | 🎨 **یک کابین خلبان، نه جعبه‌ی متن** | React 18 + TypeScript + Vite 6 (و پوسته‌ی Tauri 2): فارسی‌محور و RTL با فونت وزیرمتن، نسخه‌ی انگلیسی، هیروی نورپردازی‌شده، composer زنده، تایم‌لاین درهم‌تنیده‌ی فکر و ابزار، کارت verdict، کارت تأیید، انتخابگر مدل، انتخابگر پوشه‌ی کاری و پالت فرمان. |
@@ -430,7 +435,7 @@ Proprietary — this beta is distributed for evaluation. The owner may relicense
   - انبار SQLite که حالا **روی نصب تازه هم کل اسکیما را می‌سازد** (۲۲ جدول + FTS5)، پس یک کلون تازه از همان اول کار می‌کند.
   - نوبت‌ها از درخواست HTTP جدا شدند: timeout کلاینت دیگر نوبت را نمی‌کشد و ماموریت‌های نیمه‌کاره در ری‌استارت «failed» علامت می‌خورند.
   - احراز هویت با توکن برای ترافیک تونل‌شده (`?token=` ← کوکی `arc_token`) تا UI از پشت لینک عمومی هم کار کند.
-- **فکر کردن زنده، همه‌جا** — هسته از همان لحظه‌ی ارسال رویدادهای `agent.status` را می‌فرستد، پس پنل Thinking نشان می‌دهد عامل *همین حالا* چه کار می‌کند: اتصال به مدل، ارسال ۴۲ ابزار، انتظار اولین توکن (با موج زنده، چیپ مدل، شمارنده‌ی زمان و مراحل پیشرفت)، اندیشیدن همراه با استریم reasoning، آماده‌سازی ابزار، اجرای ابزار، نوشتن پاسخ یا رفتن به مدل بعدی — برای هر چت جدید از اولین لحظه. به‌علاوه استریم reasoning، پیش‌نمایش تصمیم ابزار (`task.updated` وقتی مدل هنوز دارد آرگومان‌ها را می‌نویسد)، جمع‌شدن جمله‌های میانی در جریان فکر (`stream.reset`)، استریم توکن‌های جواب، و ماندن پنل Thinking کنار متن استریم. بعد از پایان هم trace آخرین جواب باز و سر جایش می‌ماند.
+- **فکر کردن زنده، همه‌جا** — هسته از همان لحظه‌ی ارسال رویدادهای `agent.status` را می‌فرستد، پس پنل Thinking نشان می‌دهد عامل *همین حالا* چه کار می‌کند: اتصال به مدل، ارسال ۵۴ ابزار، انتظار اولین توکن (با موج زنده، چیپ مدل، شمارنده‌ی زمان و مراحل پیشرفت)، اندیشیدن همراه با استریم reasoning، آماده‌سازی ابزار، اجرای ابزار، نوشتن پاسخ یا رفتن به مدل بعدی — برای هر چت جدید از اولین لحظه. به‌علاوه استریم reasoning، پیش‌نمایش تصمیم ابزار (`task.updated` وقتی مدل هنوز دارد آرگومان‌ها را می‌نویسد)، جمع‌شدن جمله‌های میانی در جریان فکر (`stream.reset`)، استریم توکن‌های جواب، و ماندن پنل Thinking کنار متن استریم. بعد از پایان هم trace آخرین جواب باز و سر جایش می‌ماند.
 - **رابط کاربری v3 — «Liquid Obsidian»** — فونت وزیرمتن bundle شد (بدون CDN)، پنل Thinking نفس می‌کشد، orb دوکمانه، نوار نور در حالت انتظار، فکر زنده‌ی درخشان، خط جاروب روی step در حال اجرا، قرص فازها، هاله‌ی آواتار، کرسر درخشان استریم، و پشتیبانی از `prefers-reduced-motion` برای همه‌ی انیمیشن‌ها.
 - **مسیریابی سریع + دقیق** — بعد از سنجیدن هر ۳۳ مدل اکانت NVIDIA، حالا `nvidia/nemotron-3-ultra-550b-a55b` رهبر استدلال، کدنویسی و گام‌های سریع است (کیفیت ۹۸، استدلال زنده، جواب ~۱٫۱ ثانیه‌ای) و `nvidia/nemotron-3.5-super-vl-120b-a12b` (بینایی + استدلال عمیق) در نقش بینایی اول و در بقیه نقش‌ها دوم می‌ماند؛ `qwen/qwen4-35b-a3b` و `nvidia/nemotron-3.5-lightning-30b-a3b` پشت سرشان هستند.
 - **شل دیگر هیچ نوبتی را قفل نمی‌کند** — `shell_run` خروجی را با مهلت می‌خواند و در timeout کل درخت پردازه را می‌کشد، پس فرزند پس‌زمینه‌ای مثل `cmd /c start …` نمی‌تواند لوله‌ها را باز نگه دارد و نوبت را بی‌نهایت معلق کند. اندازه‌گیری: همین دستور قبلاً یک نوبت را **۱۸٫۷ دقیقه** قفل کرده بود؛ حالا در **۱٫۴ ثانیه** برمی‌گردد و نوبت تمام می‌شود.
@@ -438,7 +443,7 @@ Proprietary — this beta is distributed for evaluation. The owner may relicense
 
 ### اندازه‌گیری روی payload واقعی ایجنت
 
-۴۲ ابزار + پرامپت سیستم، NVIDIA NIM، مدل `nemotron-3-ultra-550b-a55b`، با `reasoning_effort: "high"`:
+۵۴ ابزار + پرامپت سیستم، NVIDIA NIM، مدل `nemotron-3-ultra-550b-a55b`، با `reasoning_effort: "high"`:
 
 | سناریو | نتیجه |
 | --- | --- |
@@ -485,7 +490,7 @@ flowchart LR
         SRV["سرور axum<br/>/api · /ws · /ui"]
         AG["حلقه‌ی ایجنت<br/>native tool calling"]
         LLM["کلاینت LLM<br/>استریم SSE + جایگزین‌ها"]
-        TOOLS["۴۲ ابزار<br/>فایل · شل · وب · مرورگر · بینایی · گیت · حافظه"]
+        TOOLS["۵۴ ابزار<br/>فایل · شل · وب · مرورگر · بینایی · گیت · حافظه · عامل‌ها"]
         DB[("SQLite<br/>data/arc.db")]
         BUS["گذرگاه رویداد<br/>reasoning · tokens · steps"]
     end
@@ -576,7 +581,7 @@ bash scripts/build-core.sh         # → bin/arc-core
 ./bin/arc-core serve --port 8760   # یا فقط ./scripts/start-server.sh
 ```
 
-> **روی لینوکس چه چیزهایی کار می‌کند:** هسته‌ی بومی Rust موتور پیش‌فرض است — هر ۴۲ ابزار با `bash` بومی (`shell_run`)، فهرست پردازه‌ها با `ps`، باز کردن با `xdg-open`، کلیپ‌بورد Wayland/X11 (`wl-copy` / `xclip` / `xsel`)، اسکرین‌شات با `gnome-screenshot` / `scrot` / `grim` / ImageMagick، مرورگر Chrome/Chromium/Edge روی CDP، کل ابزارهای وب / بینایی / گیت / حافظه، API وب‌سوکت و رابط کاربری دوزبانه. قابلیت‌های مخصوص ویندوز (درخت UI Automation، نشانگر مجازی، صدای SAPI) خودشان را «در دسترس نیست» اعلام می‌کنند و کرش نمی‌کنند. هسته‌ی پایتون هم به‌عنوان جایگزین باقی می‌ماند (`--engine python`).
+> **روی لینوکس چه چیزهایی کار می‌کند:** هسته‌ی بومی Rust موتور پیش‌فرض است — هر ۵۴ ابزار با `bash` بومی (`shell_run`)، فهرست پردازه‌ها با `ps`، باز کردن با `xdg-open`، کلیپ‌بورد Wayland/X11 (`wl-copy` / `xclip` / `xsel`)، اسکرین‌شات با `gnome-screenshot` / `scrot` / `grim` / ImageMagick، مرورگر Chrome/Chromium/Edge روی CDP، کل ابزارهای وب / بینایی / گیت / حافظه، API وب‌سوکت و رابط کاربری دوزبانه. قابلیت‌های مخصوص ویندوز (درخت UI Automation، نشانگر مجازی، صدای SAPI) خودشان را «در دسترس نیست» اعلام می‌کنند و کرش نمی‌کنند. هسته‌ی پایتون هم به‌عنوان جایگزین باقی می‌ماند (`--engine python`).
 
 #### 🪟 ویندوز — با یک دستور
 
@@ -659,11 +664,11 @@ vision    = ["nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"]
 - اپ را به آن وصل کنید: `python scripts/configure_relay.py --url https://arc-relay.<you>.workers.dev --token <client-token>` و `config/arc.toml` را commit کنید. این اسکریپت یک provider با شناسه‌ی `arc` اضافه می‌کند و آن را به‌عنوان fallback در `[routing]` می‌گذارد.
 - هر کس کلید `NVIDIA_API_KEY` خودش را داشته باشد مستقیم با NVIDIA حرف می‌زند؛ بقیه خودکار به رله می‌روند (provider بدون کلید رد می‌شود).
 
-### ۴۲ ابزار
+### ۵۴ ابزار
 
 | گروه | ابزارها |
 | --- | --- |
-| **فایل** (۷) | `fs_list` · `fs_read` · `fs_write` · `fs_mkdir` · `fs_move` · `fs_delete` · `fs_search` |
+| **فایل** (۱۰) | `fs_list` · `fs_read` · `fs_write` · `fs_mkdir` · `fs_move` · `fs_delete` · `fs_search` · `edit` · `glob` · `grep` |
 | **کد** (۳) | `code_apply_patch` · `code_read_symbols` · `run_tests` |
 | **شل و سیستم** (۸) | `shell_run` · `shell_run_cmd` · `process_list` · `process_kill` · `app_launch` · `system_info` · `workspace_set` · `notify` |
 | **کلیپ‌بورد** (۲) | `clipboard_get` · `clipboard_set` |
@@ -672,8 +677,13 @@ vision    = ["nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"]
 | **بینایی** (۳) | `screen_capture` · `send_image` · `screen_describe` |
 | **گیت و پروژه** (۶) | `git_status` · `git_diff` · `git_log` · `git_commit` · `git_branch` · `project_detect` |
 | **حافظه** (۳) | `memory_remember` · `memory_recall` · `memory_forget` |
+| **برنامه‌ریزی و تعامل** (۴) | `todowrite` · `question` · `skill` · `session_rename` |
+| **اتوماسیون** (۲) | `subagent` · `batch` |
+| **ورک‌تری** (۳) | `worktree_create` · `worktree_list` · `worktree_remove` |
 
 ابزارهای پرخطر (`shell_run`، `shell_run_cmd`، `fs_delete`، `process_kill`، `workspace_set`، `clipboard_get`، `browser_eval`، `memory_forget`) کارت تأیید می‌دهند و منتظر تصمیم انسان می‌مانند (با timeout).
+
+ابزارهای هم‌تراز OpenCode (`edit`، `glob`، `grep`، `todowrite`، `question`، `skill`، `subagent`، `batch`، `worktree_*`، `session_rename`) در هسته‌ی بومی Rust پیاده شده‌اند. `question` کارت پاسخ را در UI باز می‌کند (گزینه + متن آزاد) و منتظر جواب می‌ماند؛ `subagent` یک سشن فرزند تا یک سطح اجرا می‌کند؛ `batch` تا هشت ابزار مستقل را هم‌زمان اجرا می‌کند.
 
 ### پشتیبانی پلتفرم
 

@@ -3,11 +3,13 @@
 pub mod browser;
 pub mod fs;
 pub mod misc;
+pub mod opencode;
 pub mod shell;
 pub mod vision;
 pub mod web;
 
 use crate::approvals::ApprovalBroker;
+use crate::questions::QuestionBroker;
 use crate::bus::{now, EventBus};
 use crate::config::AppSettings;
 use crate::db::Store;
@@ -31,6 +33,8 @@ pub struct AppState {
     pub bus: Arc<EventBus>,
     pub llm: Arc<LlmClient>,
     pub approvals: Arc<ApprovalBroker>,
+    pub questions: Arc<QuestionBroker>,
+    pub todos: Mutex<HashMap<String, Vec<Value>>>,
     pub browser: Arc<browser::BrowserSession>,
     pub http: reqwest::Client,
     pub turns: tokio::sync::Mutex<HashMap<String, TurnHandle>>,
@@ -44,16 +48,28 @@ pub struct TurnCtx {
     workspace: std::sync::RwLock<PathBuf>,
     pub cancel: Arc<AtomicBool>,
     pub artifacts: Mutex<Vec<Value>>,
+    pub depth: u32,
 }
 
 impl TurnCtx {
     pub fn new(session_id: &str, mission_id: &str, workspace: PathBuf, cancel: Arc<AtomicBool>) -> Self {
+        Self::with_depth(session_id, mission_id, workspace, cancel, 0)
+    }
+
+    pub fn with_depth(
+        session_id: &str,
+        mission_id: &str,
+        workspace: PathBuf,
+        cancel: Arc<AtomicBool>,
+        depth: u32,
+    ) -> Self {
         Self {
             session_id: session_id.to_string(),
             mission_id: mission_id.to_string(),
             workspace: std::sync::RwLock::new(workspace),
             cancel,
             artifacts: Mutex::new(Vec::new()),
+            depth,
         }
     }
 
@@ -880,6 +896,248 @@ pub fn definitions() -> Vec<ToolDef> {
         }),
     });
 
+    // ---------------- OpenCode-parity tools ----------------
+    defs.push(ToolDef {
+        name: "edit",
+        summary: "Replace exact text in a file",
+        description: "Replace an exact string in an existing file. `old_string` must match exactly once unless `replace_all` is true. Prefer this over rewriting the whole file for a focused change; read the file first and copy the exact text including whitespace.",
+        risk: "medium",
+        tags: &["files", "code"],
+        parameters: json!({
+            "type": "object",
+            "properties": {
+                "path": {"type": "string", "description": "File to edit."},
+                "old_string": {"type": "string", "description": "Exact existing text to replace."},
+                "new_string": {"type": "string", "description": "Text to put in its place (may be empty to delete)."},
+                "replace_all": {"type": "boolean", "description": "Replace every occurrence instead of requiring a unique match.", "default": false}
+            },
+            "required": ["path", "old_string", "new_string"],
+            "additionalProperties": false
+        }),
+    });
+    defs.push(ToolDef {
+        name: "glob",
+        summary: "Find files by glob pattern",
+        description: "Find file paths matching a glob pattern such as '**/*.rs', 'src/**/*.ts' or '*.md'. Searches the working folder unless `path` selects another directory; hidden entries are skipped unless `hidden` is true. Results are sorted by modification time, newest first.",
+        risk: "low",
+        tags: &["files", "search"],
+        parameters: json!({
+            "type": "object",
+            "properties": {
+                "pattern": {"type": "string", "description": "Glob pattern, e.g. '**/*.py'."},
+                "path": {"type": "string", "description": "Directory to search. Defaults to the working folder."},
+                "hidden": {"type": "boolean", "description": "Include dot-files and hidden directories.", "default": false},
+                "limit": {"type": "integer", "description": "Maximum files to return.", "minimum": 1, "maximum": 1000, "default": 100}
+            },
+            "required": ["pattern"],
+            "additionalProperties": false
+        }),
+    });
+    defs.push(ToolDef {
+        name: "grep",
+        summary: "Search file contents with a pattern",
+        description: "Search text files for a regular expression (or a literal string when `literal` is true) and return path, line number and a preview of each matching line. Narrow with `path`, `include` (glob like '*.ts') or `case_sensitive`.",
+        risk: "low",
+        tags: &["files", "search"],
+        parameters: json!({
+            "type": "object",
+            "properties": {
+                "pattern": {"type": "string", "description": "Regular expression (or literal text when literal=true)."},
+                "path": {"type": "string", "description": "Directory to search. Defaults to the working folder."},
+                "include": {"type": "string", "description": "Glob filter for file names, e.g. '*.ts' or '*.{rs,toml}' (comma separated allowed)."},
+                "literal": {"type": "boolean", "description": "Treat the pattern as plain text, not a regular expression.", "default": false},
+                "case_sensitive": {"type": "boolean", "description": "Match case-sensitively.", "default": true},
+                "limit": {"type": "integer", "description": "Maximum matching lines.", "minimum": 1, "maximum": 1000, "default": 100}
+            },
+            "required": ["pattern"],
+            "additionalProperties": false
+        }),
+    });
+    defs.push(ToolDef {
+        name: "todowrite",
+        summary: "Update the task list",
+        description: "Replace the task list for this conversation with the given todos. Use it for multi-step work: mark each item pending, in_progress, completed or cancelled so progress is visible and nothing is forgotten. Send the complete list every time.",
+        risk: "low",
+        tags: &["planning"],
+        parameters: json!({
+            "type": "object",
+            "properties": {
+                "todos": {
+                    "type": "array",
+                    "description": "The complete updated todo list.",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "content": {"type": "string", "description": "Short description of the task."},
+                            "status": {"type": "string", "enum": ["pending", "in_progress", "completed", "cancelled"], "description": "Current status."}
+                        },
+                        "required": ["content", "status"],
+                        "additionalProperties": false
+                    }
+                }
+            },
+            "required": ["todos"],
+            "additionalProperties": false
+        }),
+    });
+    defs.push(ToolDef {
+        name: "skill",
+        summary: "Load a skill's instructions",
+        description: "Load the instructions of an installed skill (a folder with a SKILL.md under .arc/skills, .opencode/skills, ~/.arc/skills or ~/.config/opencode/skills) into the conversation. Call with no name to list the available skills.",
+        risk: "low",
+        tags: &["skills"],
+        parameters: json!({
+            "type": "object",
+            "properties": {
+                "name": {"type": "string", "description": "Skill folder name. Omit to list the available skills."}
+            },
+            "additionalProperties": false
+        }),
+    });
+    defs.push(ToolDef {
+        name: "question",
+        summary: "Ask the user a question with choices",
+        description: "Pause and ask the user one or more questions. Each question has a short header, the question text, optional choices (label + description) and `multiple` to allow more than one choice; a free-form answer is always available. Use it when a real decision is needed — the tool returns the user's answers.",
+        risk: "low",
+        tags: &["interaction"],
+        parameters: json!({
+            "type": "object",
+            "properties": {
+                "questions": {
+                    "type": "array",
+                    "description": "Questions to ask the user (1-6).",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "header": {"type": "string", "description": "Short label, e.g. 'Approach'."},
+                            "question": {"type": "string", "description": "The question text."},
+                            "options": {
+                                "type": "array",
+                                "description": "Choices offered to the user.",
+                                "items": {
+                                    "type": "object",
+                                    "properties": {
+                                        "label": {"type": "string"},
+                                        "description": {"type": "string"}
+                                    },
+                                    "required": ["label"],
+                                    "additionalProperties": false
+                                }
+                            },
+                            "multiple": {"type": "boolean", "description": "Allow selecting more than one option.", "default": false}
+                        },
+                        "required": ["question"],
+                        "additionalProperties": false
+                    }
+                }
+            },
+            "required": ["questions"],
+            "additionalProperties": false
+        }),
+    });
+    defs.push(ToolDef {
+        name: "subagent",
+        summary: "Delegate a task to a child agent",
+        description: "Run a separate child agent with its own session and return its final answer. Give it a short description and a complete, self-contained prompt — it does not see this conversation. Child agents cannot ask for approval, and nesting is limited to one level. Use it to offload a focused research or coding subtask while you keep working on the rest.",
+        risk: "medium",
+        tags: &["automation"],
+        parameters: json!({
+            "type": "object",
+            "properties": {
+                "description": {"type": "string", "description": "Short label for the child session."},
+                "prompt": {"type": "string", "description": "Complete task description for the child agent."},
+                "agent": {"type": "string", "description": "Optional agent label (e.g. 'explore' or 'coder')."}
+            },
+            "required": ["prompt"],
+            "additionalProperties": false
+        }),
+    });
+    defs.push(ToolDef {
+        name: "batch",
+        summary: "Run several tool calls in parallel",
+        description: "Execute up to 8 independent tool calls at once and return each result. Tools that need the user's approval cannot run inside batch — call those directly. Use it to read many files, search many places or fetch many URLs in one step.",
+        risk: "low",
+        tags: &["automation"],
+        parameters: json!({
+            "type": "object",
+            "properties": {
+                "calls": {
+                    "type": "array",
+                    "description": "Tool calls to run in parallel (1-8).",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "tool": {"type": "string", "description": "Tool name, e.g. fs_read."},
+                            "args": {"type": "object", "description": "Arguments for that tool."}
+                        },
+                        "required": ["tool"],
+                        "additionalProperties": false
+                    }
+                }
+            },
+            "required": ["calls"],
+            "additionalProperties": false
+        }),
+    });
+    defs.push(ToolDef {
+        name: "worktree_create",
+        summary: "Create a git worktree",
+        description: "Create a git worktree under .arc/worktrees/<name> on a new branch arc/<name>, so changes can be made in isolation without touching the main checkout.",
+        risk: "medium",
+        tags: &["git"],
+        parameters: json!({
+            "type": "object",
+            "properties": {
+                "name": {"type": "string", "description": "Worktree name: letters, digits, '-', '_' or '.'."}
+            },
+            "required": ["name"],
+            "additionalProperties": false
+        }),
+    });
+    defs.push(ToolDef {
+        name: "worktree_list",
+        summary: "List git worktrees",
+        description: "List the git worktrees of the current repository with their path, branch and head commit.",
+        risk: "low",
+        tags: &["git"],
+        parameters: json!({
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+        }),
+    });
+    defs.push(ToolDef {
+        name: "worktree_remove",
+        summary: "Remove a git worktree",
+        description: "Remove a git worktree created with worktree_create (by name or path). Set `force` to discard uncommitted changes.",
+        risk: "medium",
+        tags: &["git"],
+        parameters: json!({
+            "type": "object",
+            "properties": {
+                "name": {"type": "string", "description": "Worktree name."},
+                "path": {"type": "string", "description": "Or the worktree path."},
+                "force": {"type": "boolean", "description": "Discard uncommitted changes.", "default": false}
+            },
+            "additionalProperties": false
+        }),
+    });
+    defs.push(ToolDef {
+        name: "session_rename",
+        summary: "Rename this conversation",
+        description: "Give the current conversation a short, descriptive title.",
+        risk: "low",
+        tags: &["session"],
+        parameters: json!({
+            "type": "object",
+            "properties": {
+                "title": {"type": "string", "description": "New title (max 80 characters)."}
+            },
+            "required": ["title"],
+            "additionalProperties": false
+        }),
+    });
+
     defs
 }
 
@@ -889,7 +1147,8 @@ pub fn risk_of(name: &str) -> &'static str {
         | "browser_eval" | "memory_forget" => "high",
         "fs_write" | "fs_mkdir" | "fs_move" | "code_apply_patch" | "app_launch" | "clipboard_set"
         | "web_fetch" | "web_search" | "browser_open" | "browser_click" | "browser_type"
-        | "screen_describe" | "git_commit" | "git_branch" | "run_tests" => "medium",
+        | "screen_describe" | "git_commit" | "git_branch" | "run_tests" | "edit" | "subagent"
+        | "worktree_create" | "worktree_remove" => "medium",
         _ => "low",
     }
 }
@@ -998,6 +1257,18 @@ pub async fn execute(state: &Arc<AppState>, tctx: &TurnCtx, name: &str, args: &V
         "memory_remember" => misc::memory_remember(state, tctx, args).await,
         "memory_recall" => misc::memory_recall(state, tctx, args).await,
         "memory_forget" => misc::memory_forget(state, tctx, args).await,
+        "edit" => opencode::edit(state, tctx, args).await,
+        "glob" => opencode::glob(state, tctx, args).await,
+        "grep" => opencode::grep(state, tctx, args).await,
+        "todowrite" => opencode::todowrite(state, tctx, args).await,
+        "skill" => opencode::skill(state, tctx, args).await,
+        "question" => opencode::question(state, tctx, args).await,
+        "subagent" => opencode::subagent(state, tctx, args).await,
+        "batch" => opencode::batch(state, tctx, args).await,
+        "worktree_create" => opencode::worktree_create(state, tctx, args).await,
+        "worktree_list" => opencode::worktree_list(state, tctx, args).await,
+        "worktree_remove" => opencode::worktree_remove(state, tctx, args).await,
+        "session_rename" => opencode::session_rename(state, tctx, args).await,
         other => ToolOutcome::fail(format!("unknown tool: {other}")),
     };
     outcome.duration_ms = started.elapsed().as_secs_f64() * 1000.0;

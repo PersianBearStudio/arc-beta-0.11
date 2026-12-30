@@ -7,11 +7,13 @@ mod bus;
 mod config;
 mod db;
 mod llm;
+mod questions;
 mod server;
 mod tools;
 
 use crate::approvals::ApprovalBroker;
 use crate::bus::{now, EventBus};
+use crate::questions::QuestionBroker;
 use crate::config::{find_root, AppSettings, Settings, VERSION};
 use crate::db::Store;
 use crate::llm::LlmClient;
@@ -45,6 +47,8 @@ fn build_state(settings: Settings) -> Result<Arc<AppState>, String> {
         bus,
         llm,
         approvals,
+        questions: Arc::new(QuestionBroker::new()),
+        todos: std::sync::Mutex::new(HashMap::new()),
         browser: Arc::new(BrowserSession::new()),
         http,
         turns: Mutex::new(HashMap::new()),

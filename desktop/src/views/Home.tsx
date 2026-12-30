@@ -4,6 +4,7 @@ import { Markdown } from "../components/Markdown";
 import { ArtifactPreview } from "../components/ArtifactPreview";
 import { DiffView } from "../components/DiffView";
 import { Palette, Shortcuts, type Command } from "../components/Palette";
+import { QuestionCard } from "../components/QuestionCard";
 import { TraceView } from "../components/Trace";
 import { Thinking } from "../components/Thinking";
 import { WorkspacePicker } from "../components/WorkspacePicker";
@@ -693,6 +694,8 @@ export function Home({
           </div>
         )}
       </div>
+
+      <QuestionCard />
 
       {state.approvals.length > 0 && (
         <div className="shell-consent">
