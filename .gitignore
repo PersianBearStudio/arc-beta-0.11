@@ -13,7 +13,7 @@ htmlcov/
 
 # --- Node / Tauri ---
 node_modules/
-desktop/dist/
+desktop/dist.bak/
 desktop/src-tauri/target/
 desktop/src-tauri/gen/
 *.tsbuildinfo

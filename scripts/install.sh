@@ -244,11 +244,34 @@ fi
 if [ "$SKIP_UI" = "0" ]; then
   step "Building the desktop UI"
   if command -v npm >/dev/null 2>&1; then
-    ( cd desktop && { [ -d node_modules ] || npm install --no-audit --no-fund; } && npm run build )
-    ok "UI built into desktop/dist"
+    info "node $(node --version 2>/dev/null || echo '?') · npm $(npm --version 2>/dev/null || echo '?')"
+    # Keep the prebuilt UI (shipped in desktop/dist) safe: a failed build must not wipe it.
+    if [ -d desktop/dist ]; then rm -rf desktop/dist.bak && cp -r desktop/dist desktop/dist.bak; fi
+    UI_OK=0
+    if (
+      cd desktop
+      # tsc and vite are devDependencies: make sure they are installed even when
+      # NODE_ENV=production or `omit=dev` is configured, and when node_modules
+      # exists but is incomplete (for example from an earlier partial install).
+      if [ ! -x node_modules/.bin/tsc ] || [ ! -x node_modules/.bin/vite ]; then
+        npm install --include=dev --no-audit --no-fund --loglevel=error
+      fi
+      npm run build
+    ); then
+      UI_OK=1
+    fi
+    if [ "$UI_OK" = "1" ]; then
+      rm -rf desktop/dist.bak
+      ok "UI built into desktop/dist"
+    else
+      if [ -d desktop/dist.bak ]; then rm -rf desktop/dist && mv desktop/dist.bak desktop/dist; fi
+      warn "UI build failed — keeping the prebuilt UI in desktop/dist"
+      info "to retry manually: cd desktop && npm install --include=dev && npm run build"
+      info "needs Node.js 20+ (https://nodejs.org); the server and API work without it"
+    fi
   else
-    warn "npm not found — skipping the UI build (the API works without it)"
-    info "install Node.js 20+ from https://nodejs.org and re-run, or use the prebuilt UI if present"
+    warn "npm not found — using the prebuilt UI in desktop/dist"
+    info "install Node.js 20+ from https://nodejs.org to rebuild it: cd desktop && npm install --include=dev && npm run build"
   fi
 fi
 

@@ -111,8 +111,8 @@ if (-not $SkipUi) {
     } else {
         Push-Location "desktop"
         try {
-            if (-not (Test-Path "node_modules")) {
-                npm install --no-audit --no-fund
+            if (-not (Test-Path "node_modules\.bin\tsc.cmd") -or -not (Test-Path "node_modules\.bin\vite.cmd")) {
+                npm install --include=dev --no-audit --no-fund --loglevel=error
             }
             npm run build
             Write-Ok "UI built into desktop\dist"
