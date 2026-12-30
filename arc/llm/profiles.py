@@ -73,7 +73,6 @@ VL = "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"
 ULTRA = "nvidia/nvidia/nemotron-3-ultra-550b-a55b"
 LIGHTNING = "nvidia/nvidia/nemotron-3.5-lightning-30b-a3b"
 OMNI = "nvidia/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning"
-LAGUNA = "nvidia/poolside/laguna-xs-2.1"
 QWEN4 = "nvidia/qwen/qwen4-35b-a3b"
 
 

@@ -84,7 +84,7 @@ Most "AI agents" stop at the chat box. A.R.C is built to **operate the computer*
 | `nvidia/nemotron-3.5-super-vl-120b-a12b` fallback (vision + deep thinking) | 3.9 – 7.4 s per reply, GPQA-Diamond 89.5 |
 | `shell_run` with a detached background child | **1.4 s** (was 18.7 minutes) |
 
-> All 33 models on the NVIDIA account were benchmarked live. The strongest on paper — Kimi K3.1 Pro (1M context, 3T-class multimodal, Terminal-Bench 4.0 65.7%) — never sent a token in 200 s; Step-5-Preview also timed out, GLM-5.3 Flash needs ~30 s before headers, Laguna XS 2.1 took 240 s for a small function that still failed, Gemma 3 and Cosmos Reason 2 return 404, Ising Calibration is degraded. Ultra 550B was the fastest model that still thinks out loud.
+> All 33 models on the NVIDIA account were benchmarked live. The strongest on paper — Kimi K3.1 Pro (1M context, 3T-class multimodal, Terminal-Bench 4.0 65.7%) — never sent a token in 200 s; Step-5-Preview also timed out, GLM-5.3 Flash needs ~30 s before headers, Laguna XS 2.1 took 240 s for a small function that still failed (removed from the table; Super VL took its slot), Gemma 3 and Cosmos Reason 2 return 404, Ising Calibration is degraded. Ultra 550B was the fastest model that still thinks out loud.
 
 ### Screenshots
 
@@ -449,7 +449,7 @@ Proprietary — this beta is distributed for evaluation. The owner may relicense
 | پشتیبان `nvidia/nemotron-3.5-super-vl-120b-a12b` (بینایی + استدلال عمیق) | ۳٫۹ تا ۷٫۴ ثانیه هر جواب، GPQA-Diamond ۸۹٫۵ |
 | `shell_run` با فرزند پس‌زمینه‌ی جداشده | **۱٫۴ ثانیه** (قبلاً ۱۸٫۷ دقیقه) |
 
-> هر ۳۳ مدل اکانت NVIDIA زنده سنجیده شدند. قوی‌ترین روی کاغذ — Kimi K3.1 Pro (کانتکست ۱M، چندوجهی ۳T-class، Terminal-Bench 4.0 برابر ۶۵٫۷٪) — در ۲۰۰ ثانیه حتی یک توکن هم نفرستاد؛ Step-5-Preview هم timeout خورد، GLM-5.3 Flash قبل از هدرها ~۳۰ ثانیه می‌خواهد، Laguna XS 2.1 برای یک تابع کوچک ۲۴۰ ثانیه گرفت و باز هم درست نبود، Gemma 3 و Cosmos Reason 2 خطای ۴۰۴ می‌دهند و Ising Calibration degraded است. Ultra 550B سریع‌ترین مدلی بود که هنوز بلند فکر می‌کند.
+> هر ۳۳ مدل اکانت NVIDIA زنده سنجیده شدند. قوی‌ترین روی کاغذ — Kimi K3.1 Pro (کانتکست ۱M، چندوجهی ۳T-class، Terminal-Bench 4.0 برابر ۶۵٫۷٪) — در ۲۰۰ ثانیه حتی یک توکن هم نفرستاد؛ Step-5-Preview هم timeout خورد، GLM-5.3 Flash قبل از هدرها ~۳۰ ثانیه می‌خواهد، Laguna XS 2.1 برای یک تابع کوچک ۲۴۰ ثانیه گرفت و باز هم درست نبود (از جدول حذف شد و سوپر VL جایش را گرفت)، Gemma 3 و Cosmos Reason 2 خطای ۴۰۴ می‌دهند و Ising Calibration degraded است. Ultra 550B سریع‌ترین مدلی بود که هنوز بلند فکر می‌کند.
 
 ### تصاویر
 
