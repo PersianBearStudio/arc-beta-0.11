@@ -1,82 +1,153 @@
 <div align="center">
-  <img src="docs/branding/banner.png" alt="A.R.C â€” Autonomous Reasoning Core" width="100%" />
+  <img src="docs/branding/banner.png" alt="A.R.C — Autonomous Reasoning Core" width="100%" />
 </div>
 
 <h1 align="center">A.R.C <sup><code>beta 0.11</code></sup></h1>
 
 <p align="center">
-  <b>Autonomous Reasoning Core</b> â€” a local-first AI agent that doesn't just chat.<br/>
-  It sees your screen, drives real apps with a second cursor, and gets work done on your machine.
+  <b>Autonomous Reasoning Core</b> — a local-first AI agent that doesn't just chat.<br/>
+  A native <b>Rust</b> core, <b>42</b> real tools, <b>live thinking</b>, and a bilingual Persian / English cockpit.
 </p>
 
 <p align="center">
-  <a href="#-english">ðŸ‡¬ðŸ‡§ English</a> Â·
-  <a href="#-ÙØ§Ø±Ø³ÛŒ">ðŸ‡®ðŸ‡· ÙØ§Ø±Ø³ÛŒ</a> Â·
-  <a href="https://github.com/PersianBearStudio/arc-beta-0.11/releases/tag/v0.11.0-beta">â¬‡ Release</a> Â·
-  <a href="PROJECT_STATUS.md">Status</a> Â·
-  <a href="ARCHITECTURE.md">Architecture</a>
+  <a href="#english">🇬🇧 English</a> ·
+  <a href="#farsi">🇮🇷 فارسی</a> ·
+  <a href="https://github.com/PersianBearStudio/arc-beta-0.11/releases/tag/v0.11.0-beta">⬇ Release</a> ·
+  <a href="ARCHITECTURE.md">Architecture</a> ·
+  <a href="PROJECT_STATUS.md">Status</a>
 </p>
 
 <p align="center">
+  <img src="https://img.shields.io/badge/core-Rust%20native-2ee6d6?style=flat-square&labelColor=0b1220&logo=rust&logoColor=white" />
+  <img src="https://img.shields.io/badge/tools-42-7ee787?style=flat-square&labelColor=0b1220" />
+  <img src="https://img.shields.io/badge/thinking-live%20stream-8b5cf6?style=flat-square&labelColor=0b1220" />
   <img src="https://img.shields.io/badge/version-0.11.0--beta-2ee6d6?style=flat-square&labelColor=0b1220" />
-  <img src="https://img.shields.io/badge/license-proprietary-8b5cf6?style=flat-square&labelColor=0b1220" />
+  <img src="https://img.shields.io/badge/UI-Persian%20%7C%20English%20(RTL)-f0b429?style=flat-square&labelColor=0b1220" />
   <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-2ee6d6?style=flat-square&labelColor=0b1220" />
   <img src="https://img.shields.io/badge/tests-271%20passing-7ee787?style=flat-square&labelColor=0b1220" />
-  <img src="https://img.shields.io/badge/python-3.11%2B-3776AB?style=flat-square&logo=python&logoColor=white&labelColor=0b1220" />
-  <img src="https://img.shields.io/badge/lint-ruff%20clean-8b5cf6?style=flat-square&labelColor=0b1220" />
+  <img src="https://img.shields.io/badge/license-proprietary-8b5cf6?style=flat-square&labelColor=0b1220" />
 </p>
 
 <div align="center">
-  <img src="docs/screenshots/home.jpeg" alt="A.R.C home" width="880" />
+  <img src="docs/screenshots/v3-home.png" alt="A.R.C — home" width="900" />
+  <br/>
+  <sub>The new cockpit: Vazirmatn typography, RTL-first, a native Rust engine chip, and a live thinking panel.</sub>
 </div>
 
 ---
 
-## ðŸ‡¬ðŸ‡§ English
+<a id="english"></a>
+
+## 🇬🇧 English
 
 ### Why A.R.C
 
-Most "AI agents" stop at the chat box. A.R.C is built to **operate the computer**:
+Most "AI agents" stop at the chat box. A.R.C is built to **operate the computer** — and to show you exactly how it thinks while it does.
 
 | | |
 | --- | --- |
-| ðŸ–± **A second cursor** | A separate, click-through pointer glides across your desktop and *acts* â€” while your own mouse keeps working. Inspired by Codex's computer use. |
-| ðŸ§  **A real kernel** | observe â†’ understand â†’ plan â†’ execute â†’ verify â†’ learn, with durable missions, budgets and an audit trail. |
-| ðŸ‘ **It can see** | DPI-aware screen capture, Windows UI Automation trees, OCR and a vision model for "what's on screen?". |
-| ðŸ›  **56 tools** | files, shell, persistent PowerShell, web, browser, UI automation, real mouse/keyboard input, coding, memory, scheduling. |
-| ðŸ—£ **Voice** | Whisper speech-in, neural Persian/English speech-out, wake word. |
-| â° **Proactive** | A durable scheduler (interval / daily / once / folder-watch) that fires missions and notifies you. |
-| ðŸ”’ **Local-first** | Your machine, your keys. Keys live in OS secure storage (Windows DPAPI), never in the repo. |
-| ðŸŒ **Bilingual** | The agent answers in your language â€” Persian and English are first-class. |
+| ⚡ **Native Rust core** | `arc-rs/` is the default runtime: axum + tokio + reqwest + rusqlite. Same HTTP/WebSocket API and the same SQLite file as the Python kernel, so the UI and every saved session just work. ~8,200 lines, 42 tools, native tool-calling loop. |
+| 🧠 **Live thinking** | Every model call streams its `reasoning_content` into the Thinking panel token by token, the moment a tool call is being formed it appears as a live step, the narration between steps folds into the same thought flow, and the answer itself streams below it — never "after the fact". |
+| 🖱 **It operates the machine** | Files, PowerShell / cmd, processes, clipboard, web, a real Edge/Chrome driven over CDP, screenshots, vision questions, git, tests, long-term memory. |
+| 🎨 **A cockpit, not a text box** | React 18 + TypeScript + Vite 6 UI (Tauri 2 desktop shell): Persian-first RTL with Vazirmatn, English mirror, spotlight hero, living composer, interleaved thought/step timeline, verdict card, approval cards, model picker, workspace picker, command palette. |
+| 🔐 **Least privilege** | Tools are risk-graded; high-risk actions (shell, delete, kill, clipboard read, JS eval…) pause for an explicit human approval that the agent can never grant itself. |
+| 🌍 **Bilingual** | Persian and English are first-class — in the UI, in the agent's answers, and in this document. |
+| 🧩 **Two cores, one contract** | The Python kernel (`arc/`) stays as a full fallback with 56 tools, voice (Whisper STT + neural TTS), durable scheduler, Windows UI Automation and the virtual cursor. `start-server.ps1 -Engine python` switches back. |
 
-### â¬‡ï¸ Download
+### What is new in this build
 
-<p align="center">
-  <a href="https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/install.ps1">
-    <img src="https://img.shields.io/badge/Windows-install.ps1-2ee6d6?style=for-the-badge&logo=windows&logoColor=0b1220" height="34" />
-  </a>
-  <a href="https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/install.sh">
-    <img src="https://img.shields.io/badge/Linux%20%7C%20macOS-install.sh-8b5cf6?style=for-the-badge&logo=linux&logoColor=white" height="34" />
-  </a>
-  <a href="https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc_kernel-0.11.0b1-py3-none-any.whl">
-    <img src="https://img.shields.io/badge/python-.whl-3776AB?style=for-the-badge&logo=python&logoColor=white" height="34" />
-  </a>
-  <a href="https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-beta-0.11-source.zip">
-    <img src="https://img.shields.io/badge/source-.zip-6b7280?style=for-the-badge&logo=github&logoColor=white" height="34" />
-  </a>
-</p>
+- **The native Rust core** (`arc-rs/`, binary `arc-core.exe`) — a complete replacement for the FastAPI runtime on the hot path:
+  - OpenAI-compatible SSE streaming client with reasoning extraction, tool-call deltas, automatic model fallback, 400-parameter adaptation and real timeouts (60 s headers · 50 s first token · 90 s idle · 300 s total).
+  - Native tool-calling agent loop with system prompt, history, repeat guard, approval gate, artifacts and a full mission trace.
+  - SQLite store that now **creates the complete schema on a fresh install** (22 tables + FTS5), so a brand-new clone works out of the box.
+  - Turns run detached from the HTTP request: a client timeout no longer kills the turn, and stale missions are marked failed on restart.
+  - Access-token auth for tunnelled traffic (`?token=` → `arc_token` cookie) so the UI works behind a public link.
+- **Live thinking, everywhere** — reasoning stream, tool-call previews (`task.updated` while the call is still being written), narration folding (`stream.reset`), live answer tokens, and the Thinking panel stays visible alongside the stream. After the turn the trace of the latest answer stays expanded in place.
+- **UI v3 — "Liquid Obsidian"** — Vazirmatn variable font bundled (no CDN), breathing Thinking panel, double-arc orb, sheen sweep while waiting, glowing live thought, step progress sweep, phase pills, avatar halo, streaming caret, plus `prefers-reduced-motion` support for every animation.
+- **Speed + accuracy routing** — the lead model is now `nvidia/nemotron-3.5-super-vl-120b-a12b` (quality 95, vision, live reasoning) with `qwen/qwen4-35b-a3b` and `nvidia/nemotron-3.5-lightning-30b-a3b` as fallbacks.
+- **Docs** — this bilingual README, a repaired `PROJECT_STATUS.md` / release notes (they had double-encoded Persian), and an architecture section for the Rust core.
 
-| Package | What it is |
+### Measured on the real agent payload
+
+42 tool schemas + system prompt, NVIDIA NIM, `nemotron-3.5-super-vl-120b-a12b`, `reasoning_effort: "high"`:
+
+| Scenario | Result |
 | --- | --- |
-| [`install.ps1`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/install.ps1) | Windows one-command installer (venv, deps, `.env`, UI build) |
-| [`install.sh`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/install.sh) | Linux / macOS one-command installer |
-| [`arc_kernel-0.11.0b1-py3-none-any.whl`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc_kernel-0.11.0b1-py3-none-any.whl) | Python wheel â€” the kernel + `arc` CLI |
-| [`arc-beta-0.11-source.zip`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-beta-0.11-source.zip) | Full source snapshot (also `.tar.gz`) |
-| [**All releases â†’**](https://github.com/PersianBearStudio/arc-beta-0.11/releases/tag/v0.11.0-beta) | Everything in one place |
+| Tool call (read a file) | **1.0 – 1.8 s** |
+| Final Persian reply after the tool result | **2 – 3 s** |
+| Whole mission: "read this file and tell me what's in it" | **3.6 s** end-to-end |
+| Whole mission: create file → write → read → report (3 tools) | **6 – 8 s** |
+| Live reasoning streamed on every call | ✅ (visible in the Thinking panel from ~1 s) |
+| Streaming answer tokens | 52 – 73 chunks per reply, all before the stored row |
 
-> The installer is **friendly**: it prints a gradient banner, checks your Python, creates an isolated `.venv`, installs dependencies, seeds `.env` and (when Node is present) builds the UI â€” all without touching your global Python.
+> For comparison, the previous lead model (Laguna XS 2.1) took 30 – 100 s per step on the same payload. It is still in the models table, just not in the default routing.
 
-### ðŸªŸ Install on Windows
+### Screenshots
+
+<div align="center">
+  <img src="docs/screenshots/v3-thinking.png" alt="Live thinking: reasoning streaming in place while the model decides" width="900" />
+  <br/>
+  <sub><b>Live thinking</b> — reasoning streams in place, the active phase lights up, the answer types out right below.</sub>
+</div>
+
+<br/>
+
+<div align="center">
+  <img src="docs/screenshots/v3-trace.png" alt="Completed mission with the expanded trace" width="900" />
+  <br/>
+  <sub><b>Trace</b> — every thought and every real tool call, interleaved in order, with the verdict and the answer.</sub>
+</div>
+
+<br/>
+
+<div align="center">
+  <img src="docs/screenshots/v3-models.png" alt="Model picker and routing" width="900" />
+  <br/>
+  <sub><b>Models</b> — routing per role (reasoning · coding · fast · vision) with one-click fallback ordering.</sub>
+</div>
+
+### Architecture
+
+```mermaid
+flowchart LR
+    UI["React 18 UI / Tauri 2 shell<br/>Persian-first RTL + English"] -->|HTTP + WebSocket| SRV
+    subgraph CORE["arc-core — native Rust (default)"]
+        direction TB
+        SRV["axum server<br/>/api · /ws · /ui"]
+        AG["agent loop<br/>native tool calling"]
+        LLM["LLM client<br/>SSE streaming + fallbacks"]
+        TOOLS["42 tools<br/>fs · shell · web · browser · vision · git · memory"]
+        DB[("SQLite<br/>data/arc.db")]
+        BUS["event bus<br/>reasoning · tokens · steps"]
+    end
+    AG --> LLM
+    AG --> TOOLS
+    AG --> BUS
+    BUS --> SRV
+    AG --> DB
+    LLM -->|OpenAI-compatible| M["NVIDIA NIM · Ollama · any endpoint"]
+    PY["Python kernel (fallback)<br/>voice · scheduler · UI Automation · virtual cursor"] -.->|same API · same DB| UI
+```
+
+| Rust module (`arc-rs/src/`) | Responsibility |
+| --- | --- |
+| `main.rs` | `serve --host --port`, `chat "…"`, `--version`; opens the store, marks stale missions failed, boots axum |
+| `config.rs` | `config/arc.toml` + `config/arc.local.toml` + `.env`; routing, security policy, provider rows |
+| `db.rs` | rusqlite store: sessions, messages, missions, tool_calls, artifacts, notes (+FTS5), notifications, approvals — full schema on open |
+| `bus.rs` | broadcast event bus with a replay ring for WebSocket reconnects |
+| `llm.rs` | SSE client: `reasoning_content`, tool-call deltas, fallback chain, parameter adaptation, timeouts |
+| `agent.rs` | the tool-calling loop: prompt, history, live events, approvals, repeat guard, trace |
+| `approvals.rs` | approval broker (`approval.requested` / `approval.decided`) |
+| `server.rs` | router: `/api/*`, `/ws`, `/ui`, access-token middleware |
+| `tools/` | `fs`, `shell`, `web`, `browser` (CDP), `vision`, `misc` (git, tests, memory, system) |
+
+Events emitted during one turn: `turn.started` → `phase.changed` → `reasoning` → `token` →
+`task.updated` (also while a tool call is still forming) → `stream.reset` → `tool.started` →
+`tool.finished` → `assistant.stored` → `mission.finished` → `turn.finished`.
+
+### Quick start
+
+#### Windows
 
 ```powershell
 # One command (PowerShell). Clones to $HOME\arc, then sets everything up.
@@ -84,251 +155,459 @@ irm https://raw.githubusercontent.com/PersianBearStudio/arc-beta-0.11/main/scrip
 ```
 
 ```powershell
-# â€¦or from a clone
+# …or from a clone
 git clone https://github.com/PersianBearStudio/arc-beta-0.11.git arc
 cd arc
 .\scripts\install.ps1
-```
 
-Start it:
+# build the native Rust core (needs Rust + MSVC build tools + Windows SDK)
+.\scripts\build-core.ps1
 
-```powershell
-.\scripts\start-server.ps1        # detached; prints the URL when healthy
+# start it — the Rust core is preferred automatically
+.\scripts\start-server.ps1
 # open http://127.0.0.1:8760/ui/
 ```
 
-### ðŸ§ðŸŽ Install on Linux & macOS
+`start-server.ps1 -Engine python` starts the Python kernel instead; `-Restart` replaces a running server; `-Port 8761` moves it.
+
+#### Linux & macOS
 
 ```bash
 git clone https://github.com/PersianBearStudio/arc-beta-0.11.git arc
 cd arc
 bash scripts/install.sh
 
-# start the server + UI
+# start the server + UI (Python kernel in this beta)
 ./.venv/bin/python -m arc serve
 # open http://127.0.0.1:8760/ui/
 ```
 
-Prefer the CLI?
+> **Linux/macOS support:** the kernel, every non-Windows tool, the HTTP/WebSocket API and the CLI run normally.
+> Windows-only features (UI Automation, the virtual cursor overlay, SAPI voices) report themselves as unavailable
+> instead of crashing. Audio needs PortAudio (`sudo apt install libportaudio2` / `brew install portaudio`).
 
-```bash
-./.venv/bin/python -m arc chat "summarise what this folder does"
-./.venv/bin/python -m arc doctor --probe
+#### Desktop shell (optional)
+
+```powershell
+cd desktop
+npm install
+.\..\scripts\build-ui.ps1 -Shell       # Tauri 2 release binary (arc-desktop.exe)
+.\..\scripts\build-ui.ps1 -Installer   # NSIS installer
 ```
 
-> **Linux/macOS support:** the kernel, every tool that doesn't need Windows, the HTTP/WebSocket
-> API and the CLI run normally. Windows-only features (UI Automation, the virtual cursor overlay,
-> SAPI voices) report themselves as unavailable instead of crashing. Audio needs PortAudio
-> (`sudo apt install libportaudio2` / `brew install portaudio`).
+The desktop shell launches `bin\arc-core.exe` (or the Python kernel if it is missing) and kills the kernel it spawned when the window closes.
 
-### ðŸ”‘ Configure your model
+### Configure your model
 
-A.R.C talks to any OpenAI-compatible endpoint. The default config targets NVIDIA NIM with Qwen4.
+A.R.C talks to any OpenAI-compatible endpoint. The default config targets NVIDIA NIM.
 
 ```bash
-# Windows
+# Windows — store the key in OS secure storage (DPAPI)
 .\.venv\Scripts\python.exe -m arc secrets set nvidia
 # Linux / macOS
 ./.venv/bin/python -m arc secrets set nvidia
 ```
 
-Or copy `.env.example` â†’ `.env` and fill in `ARC_PROVIDER__BASE_URL`, `ARC_PROVIDER__MODEL`
-and your key. A fully local setup works too (Ollama on `http://127.0.0.1:11434/v1`).
+Or copy `.env.example` → `.env` and fill in `NVIDIA_API_KEY` (or `ARC_PROVIDER__BASE_URL` + `ARC_PROVIDER__MODEL` for another endpoint; a fully local Ollama on `http://127.0.0.1:11434/v1` works too).
 
-### ðŸš€ First run
+Routing lives in two files:
 
-1. Open **http://127.0.0.1:8760/ui/**
-2. Type or press the mic. Ask in Persian or English.
-3. Flip the **pointer** toggle to enter cursor mode, then ask: *"open Calculator and work out 5 + 7 by clicking."*
-4. Watch the second cursor glide to each button and do it.
+| File | Role |
+| --- | --- |
+| `config/arc.toml` | shipped defaults: providers, models, roles, routing, security, loop budgets |
+| `config/arc.local.toml` | your machine (git-ignored): `workspace_dir` + the `[routing]` written by the **Model Picker** in the UI |
 
-### ðŸ§© Platform support
+The default routing in `config/arc.toml`:
+
+```toml
+[routing]
+reasoning = ["nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b", "nvidia/qwen/qwen4-35b-a3b", "nvidia/nvidia/nemotron-3.5-lightning-30b-a3b"]
+coding    = ["nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b", "nvidia/qwen/qwen4-35b-a3b", "nvidia/nvidia/nemotron-3.5-lightning-30b-a3b"]
+fast      = ["nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b", "nvidia/nvidia/nemotron-3.5-lightning-30b-a3b"]
+vision    = ["nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"]
+```
+
+`reasoning_effort = "high"` on a model is what makes it stream its thinking live — with `"none"` the same model answers instantly but sends no `reasoning_content`, and the Thinking panel has nothing to show.
+
+### The 42 tools
+
+| Group | Tools |
+| --- | --- |
+| **Files** (7) | `fs_list` · `fs_read` · `fs_write` · `fs_mkdir` · `fs_move` · `fs_delete` · `fs_search` |
+| **Code** (3) | `code_apply_patch` · `code_read_symbols` · `run_tests` |
+| **Shell & system** (8) | `shell_run` · `shell_run_cmd` · `process_list` · `process_kill` · `app_launch` · `system_info` · `workspace_set` · `notify` |
+| **Clipboard** (2) | `clipboard_get` · `clipboard_set` |
+| **Web** (2) | `web_fetch` · `web_search` |
+| **Browser — real Edge/Chrome over CDP** (8) | `browser_open` · `browser_read` · `browser_click` · `browser_type` · `browser_screenshot` · `browser_eval` · `browser_wait` · `browser_close` |
+| **Vision** (3) | `screen_capture` · `send_image` · `screen_describe` |
+| **Git & projects** (6) | `git_status` · `git_diff` · `git_log` · `git_commit` · `git_branch` · `project_detect` |
+| **Memory** (3) | `memory_remember` · `memory_recall` · `memory_forget` |
+
+High-risk tools (`shell_run`, `shell_run_cmd`, `fs_delete`, `process_kill`, `workspace_set`, `clipboard_get`, `browser_eval`, `memory_forget`) raise an approval card and wait for a human decision (with a timeout).
+
+### Platform support
 
 | Capability | Windows 11 | Linux | macOS |
 | --- | :---: | :---: | :---: |
-| Kernel, missions, memory, scheduler | âœ… | âœ… | âœ… |
-| Files, shell, web, browser automation | âœ… | âœ… | âœ… |
-| UI Automation (accessibility tree) | âœ… | â€” | â€” |
-| Virtual cursor + real input injection | âœ… | â€” | â€” |
-| Screen capture / vision | âœ… | âœ…* | âœ…* |
-| Voice (STT/TTS) | âœ… | âœ…* | âœ…* |
+| Native Rust core (`arc-core`) | ✅ | build from source | build from source |
+| Python kernel, missions, memory, scheduler | ✅ | ✅ | ✅ |
+| Files, shell, web, browser automation | ✅ | ✅ | ✅ |
+| UI Automation (accessibility tree) | ✅ | — | — |
+| Virtual cursor + real input injection | ✅ | — | — |
+| Screen capture / vision | ✅ | ✅* | ✅* |
+| Voice (STT / TTS) | ✅ | ✅* | ✅* |
 
 \* needs the optional audio/vision packs installed by the installer.
 
-### ðŸ›  CLI at a glance
+### CLI at a glance
 
 | Command | What it does |
 | --- | --- |
 | `arc serve` | Start the API + UI server |
-| `arc chat "â€¦"` | One-shot turn in the terminal |
+| `arc chat "…"` | One-shot turn in the terminal |
 | `arc chat` | Interactive REPL |
 | `arc doctor --probe` | Honest report of what works on this machine |
 | `arc tools` | List tools |
 | `arc memory` | Inspect and edit long-term memory |
 | `arc secrets set <name>` | Store a key in OS secure storage |
 | `arc mission` | Inspect / resume / cancel missions |
+| `bin\arc-core.exe serve --port 8760` | Run the native Rust core directly |
+| `bin\arc-core.exe chat "…"` | One-shot turn on the Rust core |
 
-### ðŸ”’ Security
+### Security
 
-- The agent can never widen its own privileges. Risky actions are gated by policy.
-- Keys resolve from environment â†’ OS secure storage (DPAPI on Windows) â†’ `.env`. They never
-  appear in source, logs or the UI.
-- The local beta profile (`config/arc.local.toml`, git-ignored) runs autonomously for LOW/MEDIUM/HIGH
-  work; **CRITICAL actions always require a human**, and OS-damaging paths/commands stay blocked.
+- The agent can never widen its own privileges. Risky actions are gated by policy and an approval card.
+- Keys resolve from environment → OS secure storage (DPAPI on Windows) → `.env`. They never appear in source, logs or the UI; `.env`, `data/` and `config/arc.local.toml` are git-ignored.
+- The local profile runs LOW/MEDIUM actions autonomously; **HIGH/CRITICAL actions always require a human**, and OS-damaging paths/commands stay blocked.
+- Non-loopback traffic (a tunnel, a second machine) needs the access token: `?token=…` sets an `arc_token` cookie, or send `X-ARC-Token` / `Authorization: Bearer`.
 
-### ðŸ§ª Development
+### Development
 
 ```bash
-python -m pytest -q          # 271 offline tests
-ruff check arc tests         # lint
-python -m arc doctor --probe # capability report
+# Python kernel
+python -m pytest -q            # 271 offline tests
+ruff check arc tests           # lint
+python -m arc doctor --probe   # capability report
+
+# Rust core
+cd arc-rs && cargo build --release     # or: .\scripts\build-core.ps1
+cargo test                              # unit tests
+
+# UI
+cd desktop && npm install && npm run build    # or: .\scripts\build-ui.ps1
 ```
 
-### ðŸ“„ License
+### Project layout
 
-Proprietary â€” this beta is distributed for evaluation. The owner may relicense. See the project owner.
+```
+arc/                 Python kernel (FastAPI) — fallback runtime, voice, scheduler, UI Automation
+arc-rs/              Native Rust core — the default agent runtime
+  src/main.rs          serve / chat entry point
+  src/agent.rs         tool-calling loop, live events, trace
+  src/llm.rs           SSE client, reasoning + tool deltas, fallbacks
+  src/server.rs        axum router (/api, /ws, /ui) + auth
+  src/tools/           fs, shell, web, browser (CDP), vision, misc
+desktop/             React 18 + TypeScript + Vite UI and Tauri 2 shell
+  src/components/      Thinking, Trace, Sidebar, WorkspacePicker, …
+  src/views/           Home, Settings, …
+  src/polish.css       the "Liquid Obsidian" theme + motion
+config/              arc.toml (defaults) · arc.local.toml (per-machine, ignored)
+scripts/             install · build-core · build-ui · start-server · stop-server
+docs/                branding, screenshots, release notes, specs
+tests/               271 offline tests
+```
+
+### License
+
+Proprietary — this beta is distributed for evaluation. The owner may relicense. See the project owner.
 
 ---
 
 <div dir="rtl" align="right">
 
-## ðŸ‡®ðŸ‡· ÙØ§Ø±Ø³ÛŒ
+<a id="farsi"></a>
 
-### A.R.C Ú†ÛŒØ³ØªØŸ
+## 🇮🇷 فارسی
 
-**A.R.C (Ù‡Ø³ØªÙ‡â€ŒÛŒ Ø§Ø³ØªØ¯Ù„Ø§Ù„ Ø®ÙˆØ¯Ù…Ø®ØªØ§Ø±)** ÛŒÚ© Ø§ÛŒØ¬Ù†Øª Ù‡ÙˆØ´ Ù…ØµÙ†ÙˆØ¹ÛŒÙ Ù…Ø­Ù„ÛŒ Ø§Ø³Øª Ú©Ù‡ ÙÙ‚Ø· Ú†Øª Ù†Ù…ÛŒâ€ŒÚ©Ù†Ø¯Ø›
-ÙˆØ§Ù‚Ø¹Ø§Ù‹ Ø±ÙˆÛŒ Ú©Ø§Ù…Ù¾ÛŒÙˆØªØ± Ø´Ù…Ø§ Ú©Ø§Ø± Ù…ÛŒâ€ŒÚ©Ù†Ø¯: ØµÙØ­Ù‡ Ø±Ø§ Ù…ÛŒâ€ŒØ¨ÛŒÙ†Ø¯ØŒ Ø¨Ø§ ÛŒÚ© **Ù…ÙˆØ³Ù Ø¯ÙˆÙ…** Ø¨Ø±Ù†Ø§Ù…Ù‡â€ŒÙ‡Ø§ Ø±Ø§
-Ø§Ø¯Ø§Ø±Ù‡ Ù…ÛŒâ€ŒÚ©Ù†Ø¯ØŒ Ùˆ Ú©Ø§Ø±Ù‡Ø§ Ø±Ø§ ØªÙ…Ø§Ù… Ù…ÛŒâ€ŒÚ©Ù†Ø¯.
+### A.R.C چیست؟
 
-> Ø§Ù„Ù‡Ø§Ù…â€ŒÚ¯Ø±ÙØªÙ‡ Ø§Ø² Â«computer useÂ» Ú©Ø¯Ú©Ø³: ÛŒÚ© Ù†Ø´Ø§Ù†Ú¯Ø± Ù…Ø¬Ø§Ø²ÛŒ Ùˆ Ú©Ù„ÛŒÚ©â€ŒØ´Ùˆ Ú©Ù‡ Ú©Ù†Ø§Ø± Ù…ÙˆØ³Ù Ø®ÙˆØ¯Ù Ø´Ù…Ø§
-> Ú©Ø§Ø± Ù…ÛŒâ€ŒÚ©Ù†Ø¯ â€” Ø¨Ø¯ÙˆÙ† Ø§ÛŒÙ†Ú©Ù‡ Ù…ÙˆØ³ ÙˆØ§Ù‚Ø¹ÛŒâ€ŒØªØ§Ù† Ø±Ø§ Ø¬Ø§Ø¨Ù‡â€ŒØ¬Ø§ Ú©Ù†Ø¯.
-
-### Ú†Ø±Ø§ A.R.CØŸ
+**A.R.C (هسته‌ی استدلال خودمختار)** یک ایجنت هوش مصنوعیِ محلی است که فقط چت نمی‌کند؛ **واقعاً روی کامپیوتر شما کار می‌کند** — و همان لحظه هم نشان می‌دهد چطور فکر می‌کند.
 
 | | |
 | --- | --- |
-| ðŸ–± **Ù…ÙˆØ³ Ø¯ÙˆÙ…** | Ù†Ø´Ø§Ù†Ú¯Ø±ÛŒ Ø¬Ø¯Ø§ Ú©Ù‡ Ø±ÙˆÛŒ Ø¯Ø³Ú©ØªØ§Ù¾ Ù…ÛŒâ€ŒÙ„ØºØ²Ø¯ Ùˆ *Ø¹Ù…Ù„* Ù…ÛŒâ€ŒÚ©Ù†Ø¯Ø› Ù…ÙˆØ³ Ø®ÙˆØ¯ØªØ§Ù† Ø¢Ø²Ø§Ø¯ Ù…ÛŒâ€ŒÙ…Ø§Ù†Ø¯. |
-| ðŸ§  **Ù‡Ø³ØªÙ‡â€ŒÛŒ ÙˆØ§Ù‚Ø¹ÛŒ** | Ú†Ø±Ø®Ù‡â€ŒÛŒ observe â†’ understand â†’ plan â†’ execute â†’ verify â†’ learn Ø¨Ø§ Ù…Ø£Ù…ÙˆØ±ÛŒØªâ€ŒÙ‡Ø§ÛŒ Ù…Ø§Ù†Ø¯Ú¯Ø§Ø±ØŒ Ø¨ÙˆØ¯Ø¬Ù‡ Ùˆ Ù…Ù…ÛŒØ²ÛŒ. |
-| ðŸ‘ **Ù…ÛŒâ€ŒØ¨ÛŒÙ†Ø¯** | Ø§Ø³Ú©Ø±ÛŒÙ†â€ŒØ´Ø§Øª DPI-awareØŒ Ø¯Ø±Ø®Øª Ø¯Ø³ØªØ±Ø³â€ŒÙ¾Ø°ÛŒØ±ÛŒ ÙˆÛŒÙ†Ø¯ÙˆØ²ØŒ OCR Ùˆ Ù…Ø¯Ù„ Ø¨ÛŒÙ†Ø§ÛŒÛŒ. |
-| ðŸ›  **ÛµÛ¶ Ø§Ø¨Ø²Ø§Ø±** | ÙØ§ÛŒÙ„ØŒ Ø´Ù„ØŒ PowerShell Ù¾Ø§ÛŒØ¯Ø§Ø±ØŒ ÙˆØ¨ØŒ Ù…Ø±ÙˆØ±Ú¯Ø±ØŒ UI AutomationØŒ ÙˆØ±ÙˆØ¯ÛŒ ÙˆØ§Ù‚Ø¹ÛŒÙ Ù…ÙˆØ³/Ú©ÛŒØ¨ÙˆØ±Ø¯ØŒ Ú©Ø¯Ù†ÙˆÛŒØ³ÛŒØŒ Ø­Ø§ÙØ¸Ù‡ØŒ Ø²Ù…Ø§Ù†â€ŒØ¨Ù†Ø¯. |
-| ðŸ—£ **ØµØ¯Ø§** | Ø´Ù†ÛŒØ¯Ù† Ø¨Ø§ WhisperØŒ Ú¯ÙØªÙ† Ø¨Ø§ ØµØ¯Ø§ÛŒ ÙØ§Ø±Ø³ÛŒ/Ø§Ù†Ú¯Ù„ÛŒØ³ÛŒØŒ Ú©Ù„Ù…Ù‡â€ŒÛŒ Ø¨ÛŒØ¯Ø§Ø±Ø¨Ø§Ø´. |
-| â° **Ø®ÙˆØ¯Ú¯Ø±Ø¯Ø§Ù†** | Ø²Ù…Ø§Ù†â€ŒØ¨Ù†Ø¯ Ù…Ø§Ù†Ø¯Ú¯Ø§Ø± (ÙØ§ØµÙ„Ù‡â€ŒØ§ÛŒ/Ø±ÙˆØ²Ø§Ù†Ù‡/ÛŒÚ©â€ŒØ¨Ø§Ø±/Ø±ØµØ¯Ù Ù¾ÙˆØ´Ù‡) Ø¨Ø§ Ø§Ø¹Ù„Ø§Ù†. |
-| ðŸ”’ **Ù…Ø­Ù„ÛŒâ€ŒÙ…Ø­ÙˆØ±** | Ø¯Ø³ØªÚ¯Ø§Ù‡ Ùˆ Ú©Ù„ÛŒØ¯Ù‡Ø§ÛŒ Ø®ÙˆØ¯ØªØ§Ù†Ø› Ú©Ù„ÛŒØ¯Ù‡Ø§ Ø¯Ø± Ø­Ø§ÙØ¸Ù‡â€ŒÛŒ Ø§Ù…Ù† Ø³ÛŒØ³ØªÙ… (DPAPI)ØŒ Ù‡Ø±Ú¯Ø² Ø¯Ø± Ø±ÛŒÙ¾Ùˆ. |
-| ðŸŒ **Ø¯ÙˆØ²Ø¨Ø§Ù†Ù‡** | ÙØ§Ø±Ø³ÛŒ Ùˆ Ø§Ù†Ú¯Ù„ÛŒØ³ÛŒ Ø²Ø¨Ø§Ù†Ù Ø§ÙˆÙ„ Ù‡Ø³ØªÙ†Ø¯. |
+| ⚡ **هسته‌ی بومی Rust** | `arc-rs/` حالا موتور پیش‌فرض است: axum + tokio + reqwest + rusqlite. همان API و همان دیتابیس SQLite هسته‌ی پایتون را دارد، پس UI و همه‌ی گفتگوهای ذخیره‌شده بدون تغییر کار می‌کنند. حدود ۸٬۲۰۰ خط کد، ۴۲ ابزار، حلقه‌ی native tool-calling. |
+| 🧠 **فکر کردنِ زنده** | هر فراخوانی مدل `reasoning_content` خود را توکن‌به‌توکن در پنل Thinking استریم می‌کند؛ همان لحظه که تصمیم به صدا زدن ابزار گرفته می‌شود به‌صورت یک step زنده ظاهر می‌شود؛ جمله‌های میانی بین مراحل در همان جریان فکر می‌نشیند و متن جواب هم زیرش استریم می‌شود — نه اینکه بعد از تمام شدن نشان داده شود. |
+| 🖱 **واقعاً کامپیوتر را می‌گرداند** | فایل، PowerShell و cmd، پردازه‌ها، کلیپ‌بورد، وب، مرورگر واقعی Edge/Chrome روی CDP، اسکرین‌شات، سؤال بینایی، گیت، تست و حافظه‌ی بلندمدت. |
+| 🎨 **یک کابین خلبان، نه جعبه‌ی متن** | React 18 + TypeScript + Vite 6 (و پوسته‌ی Tauri 2): فارسی‌محور و RTL با فونت وزیرمتن، نسخه‌ی انگلیسی، هیروی نورپردازی‌شده، composer زنده، تایم‌لاین درهم‌تنیده‌ی فکر و ابزار، کارت verdict، کارت تأیید، انتخابگر مدل، انتخابگر پوشه‌ی کاری و پالت فرمان. |
+| 🔐 **کمترین دسترسی** | ابزارها ریسک‌بندی شده‌اند؛ کارهای پرخطر (شل، حذف، کشتن پردازه، خواندن کلیپ‌بورد، اجرای JS و…) کارت تأیید انسانی می‌دهند و ایجنت هرگز نمی‌تواند خودش تأیید بگیرد. |
+| 🌍 **دو زبانه** | فارسی و انگلیسی زبان‌های اول هستند — در UI، در جواب‌های ایجنت و در همین سند. |
+| 🧩 **دو هسته، یک قرارداد** | هسته‌ی پایتون (`arc/`) به‌عنوان جایگزین کامل می‌ماند: ۵۶ ابزار، صدا (Whisper برای شنیدن و TTS عصبی برای گفتن)، زمان‌بند ماندگار، UI Automation ویندوز و نشانگر مجازی. با `start-server.ps1 -Engine python` برمی‌گردید به پایتون. |
 
-### â¬‡ï¸ Ø¯Ø§Ù†Ù„ÙˆØ¯
+### در این نسخه چه چیزهایی تازه است؟
 
-<p align="center">
-  <a href="https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/install.ps1">
-    <img src="https://img.shields.io/badge/Windows-install.ps1-2ee6d6?style=for-the-badge&logo=windows&logoColor=0b1220" height="34" />
-  </a>
-  <a href="https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/install.sh">
-    <img src="https://img.shields.io/badge/Linux%20%7C%20macOS-install.sh-8b5cf6?style=for-the-badge&logo=linux&logoColor=white" height="34" />
-  </a>
-  <a href="https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc_kernel-0.11.0b1-py3-none-any.whl">
-    <img src="https://img.shields.io/badge/python-.whl-3776AB?style=for-the-badge&logo=python&logoColor=white" height="34" />
-  </a>
-  <a href="https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-beta-0.11-source.zip">
-    <img src="https://img.shields.io/badge/source-.zip-6b7280?style=for-the-badge&logo=github&logoColor=white" height="34" />
-  </a>
-</p>
+- **هسته‌ی بومی Rust** (`arc-rs/`، خروجی `arc-core.exe`) — جایگزین کامل FastAPI در مسیر اصلی:
+  - کلاینت استریم SSE سازگار با OpenAI با استخراج reasoning، دلتای tool-call، افت‌ادن خودکار به مدل بعدی، سازگارشدن با خطاهای ۴۰۰ و timeout واقعی (۶۰ ثانیه هدر · ۵۰ ثانیه اولین توکن · ۹۰ ثانیه سکوت · ۳۰۰ ثانیه کل).
+  - حلقه‌ی native tool-calling با پرامپت سیستم، تاریخچه، محافظ تکرار، دروازه‌ی تأیید، artifact و trace کامل ماموریت.
+  - انبار SQLite که حالا **روی نصب تازه هم کل اسکیما را می‌سازد** (۲۲ جدول + FTS5)، پس یک کلون تازه از همان اول کار می‌کند.
+  - نوبت‌ها از درخواست HTTP جدا شدند: timeout کلاینت دیگر نوبت را نمی‌کشد و ماموریت‌های نیمه‌کاره در ری‌استارت «failed» علامت می‌خورند.
+  - احراز هویت با توکن برای ترافیک تونل‌شده (`?token=` ← کوکی `arc_token`) تا UI از پشت لینک عمومی هم کار کند.
+- **فکر کردن زنده، همه‌جا** — استریم reasoning، پیش‌نمایش تصمیم ابزار (`task.updated` وقتی مدل هنوز دارد آرگومان‌ها را می‌نویسد)، جمع‌شدن جمله‌های میانی در جریان فکر (`stream.reset`)، استریم توکن‌های جواب، و ماندن پنل Thinking کنار متن استریم. بعد از پایان هم trace آخرین جواب باز و سر جایش می‌ماند.
+- **رابط کاربری v3 — «Liquid Obsidian»** — فونت وزیرمتن bundle شد (بدون CDN)، پنل Thinking نفس می‌کشد، orb دوکمانه، نوار نور در حالت انتظار، فکر زنده‌ی درخشان، خط جاروب روی step در حال اجرا، قرص فازها، هاله‌ی آواتار، کرسر درخشان استریم، و پشتیبانی از `prefers-reduced-motion` برای همه‌ی انیمیشن‌ها.
+- **مسیریابی سریع + دقیق** — مدل اصلی حالا `nvidia/nemotron-3.5-super-vl-120b-a12b` است (کیفیت ۹۵، بینایی، استدلال زنده) با جایگزین‌های `qwen/qwen4-35b-a3b` و `nvidia/nemotron-3.5-lightning-30b-a3b`.
+- **مستندات** — همین README دوزبانه، اصلاح کدگذاری `PROJECT_STATUS.md` و یادداشت انتشار (فارسی‌شان دوبار encode شده بود) و بخش معماری هسته‌ی Rust.
 
-| Ø¨Ø³ØªÙ‡ | ØªÙˆØ¶ÛŒØ­ |
+### اندازه‌گیری روی payload واقعی ایجنت
+
+۴۲ ابزار + پرامپت سیستم، NVIDIA NIM، مدل `nemotron-3.5-super-vl-120b-a12b`، با `reasoning_effort: "high"`:
+
+| سناریو | نتیجه |
 | --- | --- |
-| [`install.ps1`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/install.ps1) | Ù†ØµØ¨â€ŒÚ©Ù†Ù†Ø¯Ù‡â€ŒÛŒ ÛŒÚ©â€ŒØ¯Ø³ØªÙˆØ±ÛŒÙ ÙˆÛŒÙ†Ø¯ÙˆØ² |
-| [`install.sh`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/install.sh) | Ù†ØµØ¨â€ŒÚ©Ù†Ù†Ø¯Ù‡â€ŒÛŒ ÛŒÚ©â€ŒØ¯Ø³ØªÙˆØ±ÛŒÙ Ù„ÛŒÙ†ÙˆÚ©Ø³/Ù…Ú© |
-| [`arc_kernel-0.11.0b1-py3-none-any.whl`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc_kernel-0.11.0b1-py3-none-any.whl) | Ú†Ø±Ø®Ù Ù¾Ø§ÛŒØªÙˆÙ† (Ù‡Ø³ØªÙ‡ + CLI) |
-| [`arc-beta-0.11-source.zip`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-beta-0.11-source.zip) | Ø³ÙˆØ±Ø³ Ú©Ø§Ù…Ù„ (Ø¨Ù‡â€ŒÙ‡Ù…Ø±Ø§Ù‡ `.tar.gz`) |
-| [**Ù‡Ù…Ù‡â€ŒÛŒ Ù†Ø³Ø®Ù‡â€ŒÙ‡Ø§ â†’**](https://github.com/PersianBearStudio/arc-beta-0.11/releases/tag/v0.11.0-beta) | Ù‡Ù…Ù‡â€ŒÚ†ÛŒØ² ÛŒÚ©â€ŒØ¬Ø§ |
+| صدا زدن ابزار (خواندن فایل) | **۱٫۰ تا ۱٫۸ ثانیه** |
+| جواب نهایی فارسی بعد از نتیجه‌ی ابزار | **۲ تا ۳ ثانیه** |
+| کل ماموریت: «این فایل را بخوان و بگو چی توش است» | **۳٫۶ ثانیه** از اول تا آخر |
+| کل ماموریت: ساخت فایل ← نوشتن ← خواندن ← گزارش (۳ ابزار) | **۶ تا ۸ ثانیه** |
+| استریم زنده‌ی فکر در هر فراخوانی | ✅ (از حدود ثانیه‌ی ۱ در پنل Thinking) |
+| توکن‌های جواب | ۵۲ تا ۷۳ تکه در هر جواب، همه قبل از ذخیره‌ی نهایی |
 
-### ðŸªŸ Ù†ØµØ¨ Ø±ÙˆÛŒ ÙˆÛŒÙ†Ø¯ÙˆØ²
+> برای مقایسه، مدل اصلی قبلی (Laguna XS 2.1) روی همین payload هر مرحله ۳۰ تا ۱۰۰ ثانیه طول می‌داد. هنوز در جدول مدل‌ها هست، فقط دیگر در مسیریابی پیش‌فرض نیست.
+
+### تصاویر
+
+<div align="center">
+  <img src="docs/screenshots/v3-thinking.png" alt="فکر کردن زنده" width="900" />
+  <br/>
+  <sub><b>فکر کردن زنده</b> — استدلال در جای خودش استریم می‌شود، فاز فعال روشن می‌شود و جواب همان پایین تایپ می‌شود.</sub>
+</div>
+
+<br/>
+
+<div align="center">
+  <img src="docs/screenshots/v3-trace.png" alt="trace کامل ماموریت" width="900" />
+  <br/>
+  <sub><b>Trace</b> — هر فکر و هر ابزار واقعی به ترتیب، همراه با verdict و جواب نهایی.</sub>
+</div>
+
+<br/>
+
+<div align="center">
+  <img src="docs/screenshots/v3-models.png" alt="انتخابگر مدل و مسیریابی" width="900" />
+  <br/>
+  <sub><b>مدل‌ها</b> — مسیریابی برای هر نقش (استدلال · کدنویسی · سریع · بینایی) با ترتیب جایگزین یک‌کلیکی.</sub>
+</div>
+
+### معماری
+
+```mermaid
+flowchart LR
+    UI["رابط React 18 / پوسته‌ی Tauri 2<br/>فارسی‌محور RTL + انگلیسی"] -->|HTTP + WebSocket| SRV
+    subgraph CORE["arc-core — Rust بومی (پیش‌فرض)"]
+        direction TB
+        SRV["سرور axum<br/>/api · /ws · /ui"]
+        AG["حلقه‌ی ایجنت<br/>native tool calling"]
+        LLM["کلاینت LLM<br/>استریم SSE + جایگزین‌ها"]
+        TOOLS["۴۲ ابزار<br/>فایل · شل · وب · مرورگر · بینایی · گیت · حافظه"]
+        DB[("SQLite<br/>data/arc.db")]
+        BUS["گذرگاه رویداد<br/>reasoning · tokens · steps"]
+    end
+    AG --> LLM
+    AG --> TOOLS
+    AG --> BUS
+    BUS --> SRV
+    AG --> DB
+    LLM -->|سازگار با OpenAI| M["NVIDIA NIM · Ollama · هر endpoint"]
+    PY["هسته‌ی پایتون (جایگزین)<br/>صدا · زمان‌بند · UI Automation · نشانگر مجازی"] -.->|همان API · همان دیتابیس| UI
+```
+
+| ماژول Rust (`arc-rs/src/`) | مسئولیت |
+| --- | --- |
+| `main.rs` | `serve --host --port`، `chat "…"`، `--version`؛ باز کردن دیتابیس، failed کردن ماموریت‌های نیمه‌کاره، بالا آوردن axum |
+| `config.rs` | خواندن `config/arc.toml` + `config/arc.local.toml` + `.env`؛ مسیریابی، سیاست امنیتی، ردیف‌های provider |
+| `db.rs` | انبار rusqlite: گفتگوها، پیام‌ها، ماموریت‌ها، tool_callها، artifactها، یادداشت‌ها (+FTS5)، اعلان‌ها، تأییدها — ساخت کامل اسکیما در open |
+| `bus.rs` | گذرگاه رویداد broadcast با حلقه‌ی replay برای اتصال دوباره‌ی WebSocket |
+| `llm.rs` | کلاینت SSE: `reasoning_content`، دلتای tool-call، زنجیره‌ی جایگزین، سازگاری پارامترها، timeoutها |
+| `agent.rs` | حلقه‌ی tool-calling: پرامپت، تاریخچه، رویدادهای زنده، تأییدها، محافظ تکرار، trace |
+| `approvals.rs` | کارگزار تأیید (`approval.requested` / `approval.decided`) |
+| `server.rs` | روتر: `/api/*`، `/ws`، `/ui`، میان‌افزار توکن دسترسی |
+| `tools/` | `fs`، `shell`، `web`، `browser` (CDP)، `vision`، `misc` (گیت، تست، حافظه، سیستم) |
+
+رویدادهای یک نوبت: `turn.started` ← `phase.changed` ← `reasoning` ← `token` ←
+`task.updated` (حتی وقتی ابزار هنوز در حال شکل‌گرفتن است) ← `stream.reset` ← `tool.started` ←
+`tool.finished` ← `assistant.stored` ← `mission.finished` ← `turn.finished`.
+
+### شروع سریع
+
+#### ویندوز
 
 ```powershell
-# ÛŒÚ© Ø¯Ø³ØªÙˆØ± Ø¯Ø± PowerShell
+# یک دستور در PowerShell: کلون در $HOME\arc و نصب کامل
 irm https://raw.githubusercontent.com/PersianBearStudio/arc-beta-0.11/main/scripts/install.ps1 | iex
 ```
 
-ÛŒØ§ Ø§Ø² ÛŒÚ© Ú©Ù„ÙˆÙ†:
-
 ```powershell
+# یا از یک کلون
 git clone https://github.com/PersianBearStudio/arc-beta-0.11.git arc
 cd arc
 .\scripts\install.ps1
+
+# ساخت هسته‌ی بومی Rust (نیازمند Rust + MSVC Build Tools + Windows SDK)
+.\scripts\build-core.ps1
+
+# اجرا — هسته‌ی Rust خودکار ترجیح داده می‌شود
 .\scripts\start-server.ps1
-# Ø³Ù¾Ø³ http://127.0.0.1:8760/ui/ Ø±Ø§ Ø¨Ø§Ø² Ú©Ù†ÛŒØ¯
+# سپس http://127.0.0.1:8760/ui/ را باز کنید
 ```
 
-### ðŸ§ðŸŽ Ù†ØµØ¨ Ø±ÙˆÛŒ Ù„ÛŒÙ†ÙˆÚ©Ø³ Ùˆ Ù…Ú©
+`start-server.ps1 -Engine python` هسته‌ی پایتون را اجرا می‌کند؛ `-Restart` سرور در حال اجرا را جایگزین می‌کند و `-Port 8761` پورت را عوض می‌کند.
+
+#### لینوکس و مک
 
 ```bash
 git clone https://github.com/PersianBearStudio/arc-beta-0.11.git arc
 cd arc
 bash scripts/install.sh
+
+# اجرای سرور + UI (در این بتا با هسته‌ی پایتون)
 ./.venv/bin/python -m arc serve
-# Ø³Ù¾Ø³ http://127.0.0.1:8760/ui/ Ø±Ø§ Ø¨Ø§Ø² Ú©Ù†ÛŒØ¯
+# سپس http://127.0.0.1:8760/ui/ را باز کنید
 ```
 
-> **Ù¾Ø´ØªÛŒØ¨Ø§Ù†ÛŒ Ù„ÛŒÙ†ÙˆÚ©Ø³/Ù…Ú©:** Ù‡Ø³ØªÙ‡ØŒ Ù‡Ù…Ù‡â€ŒÛŒ Ø§Ø¨Ø²Ø§Ø±Ù‡Ø§ÛŒ ØºÛŒØ±ÙˆÛŒÙ†Ø¯ÙˆØ²ÛŒØŒ API Ùˆ CLI Ú©Ø§Ø± Ù…ÛŒâ€ŒÚ©Ù†Ù†Ø¯.
-> Ù‚Ø§Ø¨Ù„ÛŒØªâ€ŒÙ‡Ø§ÛŒ Ù…Ø®ØµÙˆØµ ÙˆÛŒÙ†Ø¯ÙˆØ² (UI AutomationØŒ Ù†Ø´Ø§Ù†Ú¯Ø± Ù…Ø¬Ø§Ø²ÛŒØŒ ØµØ¯Ø§ÛŒ SAPI) Ø®ÙˆØ¯Ø´Ø§Ù† Ø±Ø§
-> Â«Ø¯Ø± Ø¯Ø³ØªØ±Ø³ Ù†ÛŒØ³ØªÂ» Ú¯Ø²Ø§Ø±Ø´ Ù…ÛŒâ€ŒÚ©Ù†Ù†Ø¯ Ùˆ Ú©Ø±Ø´ Ù†Ù…ÛŒâ€ŒÚ©Ù†Ù†Ø¯. ØµØ¯Ø§ Ø¨Ù‡ PortAudio Ù†ÛŒØ§Ø² Ø¯Ø§Ø±Ø¯.
+> **پشتیبانی لینوکس/مک:** هسته، همه‌ی ابزارهای غیرویندوزی، API و CLI عادی کار می‌کنند.
+> قابلیت‌های مخصوص ویندوز (UI Automation، نشانگر مجازی، صدای SAPI) خودشان را «در دسترس نیست» گزارش می‌کنند
+> و کرش نمی‌کنند. صدا به PortAudio نیاز دارد (`sudo apt install libportaudio2` / `brew install portaudio`).
 
-### ðŸ”‘ Ù¾ÛŒÚ©Ø±Ø¨Ù†Ø¯ÛŒ Ù…Ø¯Ù„
+#### پوسته‌ی دسکتاپ (اختیاری)
+
+```powershell
+cd desktop
+npm install
+.\..\scripts\build-ui.ps1 -Shell       # خروجی Tauri 2 (arc-desktop.exe)
+.\..\scripts\build-ui.ps1 -Installer   # نصب‌کننده‌ی NSIS
+```
+
+پوسته‌ی دسکتاپ `bin\arc-core.exe` را اجرا می‌کند (و اگر نبود، هسته‌ی پایتون را) و هسته‌ای را که خودش ساخته با بسته‌شدن پنجره می‌بندد.
+
+### پیکربندی مدل
+
+A.R.C با هر endpoint سازگار با OpenAI حرف می‌زند. پیکربندی پیش‌فرض روی NVIDIA NIM است.
 
 ```bash
-# ÙˆÛŒÙ†Ø¯ÙˆØ²
+# ویندوز — ذخیره‌ی کلید در حافظه‌ی امن سیستم (DPAPI)
 .\.venv\Scripts\python.exe -m arc secrets set nvidia
-# Ù„ÛŒÙ†ÙˆÚ©Ø³/Ù…Ú©
+# لینوکس / مک
 ./.venv/bin/python -m arc secrets set nvidia
 ```
 
-ÛŒØ§ `.env.example` Ø±Ø§ Ø¨Ù‡ `.env` Ú©Ù¾ÛŒ Ú©Ù†ÛŒØ¯ Ùˆ `ARC_PROVIDER__BASE_URL` Ùˆ Ù…Ø¯Ù„/Ú©Ù„ÛŒØ¯ Ø±Ø§ Ù¾Ø± Ú©Ù†ÛŒØ¯.
-Ø­Ø§Ù„Øª Ú©Ø§Ù…Ù„Ø§Ù‹ Ù…Ø­Ù„ÛŒ Ù‡Ù… Ù¾Ø´ØªÛŒØ¨Ø§Ù†ÛŒ Ù…ÛŒâ€ŒØ´ÙˆØ¯ (Ollama Ø±ÙˆÛŒ `http://127.0.0.1:11434/v1`).
+یا `.env.example` را به `.env` کپی کنید و `NVIDIA_API_KEY` را پر کنید (یا برای endpoint دیگر `ARC_PROVIDER__BASE_URL` و `ARC_PROVIDER__MODEL` را؛ Ollama محلی روی `http://127.0.0.1:11434/v1` هم کار می‌کند).
 
-### ðŸš€ Ø§ÙˆÙ„ÛŒÙ† Ø§Ø¬Ø±Ø§
+مسیریابی در دو فایل است:
 
-1. **http://127.0.0.1:8760/ui/** Ø±Ø§ Ø¨Ø§Ø² Ú©Ù†ÛŒØ¯.
-2. ØªØ§ÛŒÙ¾ Ú©Ù†ÛŒØ¯ ÛŒØ§ Ù…ÛŒÚ©Ø±ÙˆÙÙˆÙ† Ø±Ø§ Ø¨Ø²Ù†ÛŒØ¯Ø› ÙØ§Ø±Ø³ÛŒ ÛŒØ§ Ø§Ù†Ú¯Ù„ÛŒØ³ÛŒ.
-3. Ø¯Ú©Ù…Ù‡â€ŒÛŒ **Ù†Ø´Ø§Ù†Ú¯Ø±** Ø±Ø§ Ø±ÙˆØ´Ù† Ú©Ù†ÛŒØ¯ Ùˆ Ø¨Ú¯ÙˆÛŒÛŒØ¯:
-   *Â«Ù…Ø§Ø´ÛŒÙ†â€ŒØ­Ø³Ø§Ø¨ Ø±Ø§ Ø¨Ø§Ø² Ú©Ù† Ùˆ Ûµ + Û· Ø±Ø§ Ø¨Ø§ Ú©Ù„ÛŒÚ© Ø­Ø³Ø§Ø¨ Ú©Ù†.Â»*
-4. Ø¨Ø¨ÛŒÙ†ÛŒØ¯ Ù†Ø´Ø§Ù†Ú¯Ø± Ø¯ÙˆÙ… Ø¨Ù‡ Ù‡Ø± Ø¯Ú©Ù…Ù‡ Ù¾Ø±ÙˆØ§Ø² Ù…ÛŒâ€ŒÚ©Ù†Ø¯ Ùˆ Ú©Ø§Ø± Ø±Ø§ Ø§Ù†Ø¬Ø§Ù… Ù…ÛŒâ€ŒØ¯Ù‡Ø¯.
+| فایل | نقش |
+| --- | --- |
+| `config/arc.toml` | پیش‌فرض‌های همراه پروژه: providerها، مدل‌ها، نقش‌ها، مسیریابی، امنیت، بودجه‌ی حلقه |
+| `config/arc.local.toml` | مخصوص دستگاه شما (git-ignored): `workspace_dir` و `[routing]` که **Model Picker** در UI می‌نویسد |
 
-### ðŸ§© Ù¾Ø´ØªÛŒØ¨Ø§Ù†ÛŒ Ù¾Ù„ØªÙØ±Ù…
+مسیریابی پیش‌فرض در `config/arc.toml`:
 
-| Ù‚Ø§Ø¨Ù„ÛŒØª | ÙˆÛŒÙ†Ø¯ÙˆØ² Û±Û± | Ù„ÛŒÙ†ÙˆÚ©Ø³ | Ù…Ú© |
-| --- | :---: | :---: | :---: |
-| Ù‡Ø³ØªÙ‡ØŒ Ù…Ø£Ù…ÙˆØ±ÛŒØªØŒ Ø­Ø§ÙØ¸Ù‡ØŒ Ø²Ù…Ø§Ù†â€ŒØ¨Ù†Ø¯ | âœ… | âœ… | âœ… |
-| ÙØ§ÛŒÙ„ØŒ Ø´Ù„ØŒ ÙˆØ¨ØŒ Ù…Ø±ÙˆØ±Ú¯Ø± | âœ… | âœ… | âœ… |
-| UI Automation | âœ… | â€” | â€” |
-| Ù†Ø´Ø§Ù†Ú¯Ø± Ù…Ø¬Ø§Ø²ÛŒ + ÙˆØ±ÙˆØ¯ÛŒ ÙˆØ§Ù‚Ø¹ÛŒ | âœ… | â€” | â€” |
-| Ø§Ø³Ú©Ø±ÛŒÙ†â€ŒØ´Ø§Øª / Ø¨ÛŒÙ†Ø§ÛŒÛŒ | âœ… | âœ…* | âœ…* |
-| ØµØ¯Ø§ (STT/TTS) | âœ… | âœ…* | âœ…* |
-
-\* Ø¨Ø§ Ù†ØµØ¨ Ø¨Ø³ØªÙ‡â€ŒÙ‡Ø§ÛŒ Ø§Ø®ØªÛŒØ§Ø±ÛŒÙ ØµØ¯Ø§/Ø¨ÛŒÙ†Ø§ÛŒÛŒ Ú©Ù‡ Ù†ØµØ¨â€ŒÚ©Ù†Ù†Ø¯Ù‡ Ø§Ø±Ø§Ø¦Ù‡ Ù…ÛŒâ€ŒØ¯Ù‡Ø¯.
-
-### ðŸ”’ Ø§Ù…Ù†ÛŒØª
-
-- Ø§ÛŒØ¬Ù†Øª Ù‡Ø±Ú¯Ø² Ù†Ù…ÛŒâ€ŒØªÙˆØ§Ù†Ø¯ Ø³Ø·Ø­ Ø¯Ø³ØªØ±Ø³ÛŒ Ø®ÙˆØ¯Ø´ Ø±Ø§ Ø¨Ø§Ù„Ø§ Ø¨Ø¨Ø±Ø¯.
-- Ú©Ù„ÛŒØ¯Ù‡Ø§ Ø§Ø² Ù…Ø­ÛŒØ· â†’ Ø­Ø§ÙØ¸Ù‡â€ŒÛŒ Ø§Ù…Ù† Ø³ÛŒØ³ØªÙ… (DPAPI) â†’ `.env` Ø®ÙˆØ§Ù†Ø¯Ù‡ Ù…ÛŒâ€ŒØ´ÙˆÙ†Ø¯ Ùˆ Ø¯Ø± Ø³ÙˆØ±Ø³/Ù„Ø§Ú¯/UI Ù†ÛŒØ³ØªÙ†Ø¯.
-- Ù¾Ø±ÙˆÙØ§ÛŒÙ„ Ø¨ØªØ§ (`config/arc.local.toml`ØŒ Ø®Ø§Ø±Ø¬ Ø§Ø² Ú¯ÛŒØª) Ú©Ø§Ø±Ù‡Ø§ÛŒ LOW/MEDIUM/HIGH Ø±Ø§ Ø®ÙˆØ¯Ú©Ø§Ø± Ø§Ù†Ø¬Ø§Ù… Ù…ÛŒâ€ŒØ¯Ù‡Ø¯Ø›
-  Ø§Ù…Ø§ Ú©Ø§Ø±Ù‡Ø§ÛŒ **CRITICAL Ù‡Ù…ÛŒØ´Ù‡ Ù†ÛŒØ§Ø² Ø¨Ù‡ ØªØ£ÛŒÛŒØ¯ Ø§Ù†Ø³Ø§Ù†** Ø¯Ø§Ø±Ù†Ø¯ Ùˆ Ù…Ø³ÛŒØ±/ÙØ±Ù…Ø§Ù†â€ŒÙ‡Ø§ÛŒ Ø®Ø·Ø±Ù†Ø§Ú© Ù…Ø³Ø¯ÙˆØ¯ Ù…ÛŒâ€ŒÙ…Ø§Ù†Ù†Ø¯.
-
-### ðŸ§ª ØªÙˆØ³Ø¹Ù‡
-
-```bash
-python -m pytest -q          # Û²Û¶Û± ØªØ³Øª Ø¢ÙÙ„Ø§ÛŒÙ†
-ruff check arc tests         # Ù„ÛŒÙ†Øª
-python -m arc doctor --probe # Ú¯Ø²Ø§Ø±Ø´ ÙˆØ§Ù‚Ø¹ÛŒ Ù‚Ø§Ø¨Ù„ÛŒØªâ€ŒÙ‡Ø§
+```toml
+[routing]
+reasoning = ["nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b", "nvidia/qwen/qwen4-35b-a3b", "nvidia/nvidia/nemotron-3.5-lightning-30b-a3b"]
+coding    = ["nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b", "nvidia/qwen/qwen4-35b-a3b", "nvidia/nvidia/nemotron-3.5-lightning-30b-a3b"]
+fast      = ["nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b", "nvidia/nvidia/nemotron-3.5-lightning-30b-a3b"]
+vision    = ["nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"]
 ```
 
-### ðŸ“„ Ù…Ø¬ÙˆØ²
+`reasoning_effort = "high"` روی یک مدل همان چیزی است که باعث می‌شود فکر کردنش را زنده استریم کند؛ با `"none"` همان مدل فوری جواب می‌دهد ولی `reasoning_content` نمی‌فرستد و پنل Thinking چیزی برای نشان دادن ندارد.
 
-Ø§Ø®ØªØµØ§ØµÛŒ (Proprietary) â€” Ø§ÛŒÙ† Ø¨ØªØ§ Ø¨Ø±Ø§ÛŒ Ø§Ø±Ø²ÛŒØ§Ø¨ÛŒ Ù…Ù†ØªØ´Ø± Ø´Ø¯Ù‡ Ø§Ø³Øª. Ù…Ø§Ù„Ú© Ù…ÛŒâ€ŒØªÙˆØ§Ù†Ø¯ Ù…Ø¬ÙˆØ² Ø±Ø§ ØªØºÛŒÛŒØ± Ø¯Ù‡Ø¯.
+### ۴۲ ابزار
 
----
+| گروه | ابزارها |
+| --- | --- |
+| **فایل** (۷) | `fs_list` · `fs_read` · `fs_write` · `fs_mkdir` · `fs_move` · `fs_delete` · `fs_search` |
+| **کد** (۳) | `code_apply_patch` · `code_read_symbols` · `run_tests` |
+| **شل و سیستم** (۸) | `shell_run` · `shell_run_cmd` · `process_list` · `process_kill` · `app_launch` · `system_info` · `workspace_set` · `notify` |
+| **کلیپ‌بورد** (۲) | `clipboard_get` · `clipboard_set` |
+| **وب** (۲) | `web_fetch` · `web_search` |
+| **مرورگر — Edge/Chrome واقعی روی CDP** (۸) | `browser_open` · `browser_read` · `browser_click` · `browser_type` · `browser_screenshot` · `browser_eval` · `browser_wait` · `browser_close` |
+| **بینایی** (۳) | `screen_capture` · `send_image` · `screen_describe` |
+| **گیت و پروژه** (۶) | `git_status` · `git_diff` · `git_log` · `git_commit` · `git_branch` · `project_detect` |
+| **حافظه** (۳) | `memory_remember` · `memory_recall` · `memory_forget` |
 
-<p align="center">
-  <img src="docs/branding/logo.png" alt="A.R.C" width="72" /><br/>
-  <sub>Built for people who want an agent that actually <b>does</b> the work.</sub>
-</p>
+ابزارهای پرخطر (`shell_run`، `shell_run_cmd`، `fs_delete`، `process_kill`، `workspace_set`، `clipboard_get`، `browser_eval`، `memory_forget`) کارت تأیید می‌دهند و منتظر تصمیم انسان می‌مانند (با timeout).
+
+### پشتیبانی پلتفرم
+
+| قابلیت | ویندوز ۱۱ | لینوکس | مک |
+| --- | :---: | :---: | :---: |
+| هسته‌ی بومی Rust (`arc-core`) | ✅ | ساخت از سورس | ساخت از سورس |
+| هسته‌ی پایتون، ماموریت‌ها، حافظه، زمان‌بند | ✅ | ✅ | ✅ |
+| فایل، شل، وب، مرورگر | ✅ | ✅ | ✅ |
+| UI Automation (درخت دسترس‌پذیری) | ✅ | — | — |
+| نشانگر مجازی + ورودی واقعی | ✅ | — | — |
+| اسکرین‌شات / بینایی | ✅ | ✅* | ✅* |
+| صدا (STT / TTS) | ✅ | ✅* | ✅* |
+
+\* نیازمند بسته‌های اختیاری صوت/بینایی که نصب‌کننده نصب می‌کند.
+
+### CLI در یک نگاه
+
+| فرمان | کار |
+| --- | --- |
+| `arc serve` | اجرای سرور API + UI |
+| `arc chat "…"` | یک نوبت در ترمینال |
+| `arc chat` | REPL تعاملی |
+| `arc doctor --probe` | گزارش صادقانه از چیزهایی که روی این دستگاه کار می‌کنند |
+| `arc tools` | فهرست ابزارها |
+| `arc memory` | مشاهده و ویرایش حافظه‌ی بلندمدت |
+| `arc secrets set <name>` | ذخیره‌ی کلید در حافظه‌ی امن سیستم |
+| `arc mission` | مشاهده / ادامه / لغو ماموریت‌ها |
+| `bin\arc-core.exe serve --port 8760` | اجرای مستقیم هسته‌ی بومی Rust |
+| `bin\arc-core.exe chat "…"` | یک نوبت روی هسته‌ی Rust |
+
+### امنیت
+
+- ایجنت هرگز نمی‌تواند دسترسی خودش را بیشتر کند. کارهای پرخطر با سیاست و کارت تأیید مهار می‌شوند.
+- کلیدها از محیط ← حافظه‌ی امن سیستم (DPAPI در ویندوز) ← `.env` خوانده می‌شوند و هرگز در سورس، لاگ یا UI ظاهر نمی‌شوند؛ `.env`، `data/` و `config/arc.local.toml` در gitignore هستند.
+- پروفایل محلی کارهای LOW/MEDIUM را خودکار انجام می‌دهد؛ **کارهای HIGH/CRITICAL همیشه انسان را می‌خواهند** و مسیرها/دستورهای آسیب‌زن به سیستم مسدود می‌مانند.
+- ترافیک غیرحلقه‌ای (تونل یا دستگاه دوم) توکن دسترسی می‌خواهد: `?token=…` کوکی `arc_token` می‌سازد، یا هدر `X-ARC-Token` / `Authorization: Bearer` بفرستید.
+
+### توسعه
+
+```bash
+# هسته‌ی پایتون
+python -m pytest -q            # ۲۷۱ تست آفلاین
+ruff check arc tests           # لینت
+python -m arc doctor --probe   # گزارش قابلیت‌ها
+
+# هسته‌ی Rust
+cd arc-rs && cargo build --release     # یا: .\scripts\build-core.ps1
+cargo test                              # تست‌های واحد
+
+# رابط کاربری
+cd desktop && npm install && npm run build    # یا: .\scripts\build-ui.ps1
+```
+
+### ساختار پروژه
+
+```
+arc/                 هسته‌ی پایتون (FastAPI) — جایگزین، صدا، زمان‌بند، UI Automation
+arc-rs/              هسته‌ی بومی Rust — موتور پیش‌فرض ایجنت
+  src/main.rs          نقطه‌ی ورود serve / chat
+  src/agent.rs         حلقه‌ی tool-calling، رویدادهای زنده، trace
+  src/llm.rs           کلاینت SSE، reasoning و دلتای ابزار، جایگزین‌ها
+  src/server.rs        روتر axum (/api، /ws، /ui) + احراز هویت
+  src/tools/           fs، shell، web، browser (CDP)، vision، misc
+desktop/             رابط React 18 + TypeScript + Vite و پوسته‌ی Tauri 2
+  src/components/      Thinking، Trace، Sidebar، WorkspacePicker، …
+  src/views/           Home، Settings، …
+  src/polish.css       تم «Liquid Obsidian» و انیمیشن‌ها
+config/              arc.toml (پیش‌فرض) · arc.local.toml (مخصوص دستگاه، ignored)
+scripts/             install · build-core · build-ui · start-server · stop-server
+docs/                برندینگ، اسکرین‌شات‌ها، یادداشت انتشار، مشخصات
+tests/               ۲۷۱ تست آفلاین
+```
+
+### مجوز
+
+اختصاصی (Proprietary) — این بتا برای ارزیابی منتشر شده است. مالک می‌تواند مجوز را تغییر دهد. با مالک پروژه تماس بگیرید.
 
 </div>

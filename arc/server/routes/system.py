@@ -76,6 +76,7 @@ class SettingsPatch(BaseModel):
     browser_headless: bool | None = None
     cursor_enabled: bool | None = None
     cursor_color: str | None = None
+    workspace_dir: str | None = None
 
 
 @router.get("/settings")
@@ -144,4 +145,103 @@ async def patch_settings(
     if patch.cursor_enabled is not None:
         await run_blocking(kernel.apply_cursor_mode, patch.cursor_enabled)
         changes.append("cursor.enabled")
+    if patch.workspace_dir is not None:
+        from pathlib import Path as _Path
+
+        raw = patch.workspace_dir.strip()
+        if raw:
+            target = _Path(raw).expanduser()
+            if not target.is_absolute():
+                target = (_Path.cwd() / target).resolve()
+            if target.exists() and not target.is_dir():
+                raise HTTPException(400, "the working folder must be a directory")
+            try:
+                target.mkdir(parents=True, exist_ok=True)
+            except OSError as exc:
+                raise HTTPException(400, f"cannot create the working folder: {exc}") from exc
+            settings.workspace_dir = str(target)
+        else:
+            settings.workspace_dir = ""
+        try:
+            from arc.config import persist_local_setting
+
+            persist_local_setting("workspace_dir", settings.workspace_dir)
+        except Exception:  # noqa: BLE001 - persistence is best effort
+            pass
+        changes.append("workspace_dir")
     return {"ok": True, "changed": changes, "settings": settings.public_dict()}
+
+
+@router.get("/fs/dirs")
+async def list_dirs(
+    path: str | None = None,
+    kernel: Kernel = Depends(get_kernel),
+) -> dict[str, Any]:
+    """List sub-folders for the working-folder picker.
+
+    Only directories are returned (never file contents), and unreadable folders
+    are skipped instead of failing the whole listing.
+    """
+    import os
+    from pathlib import Path as _Path
+
+    raw = (path or "").strip()
+    if raw:
+        target = _Path(raw).expanduser()
+        if not target.is_absolute():
+            target = (_Path.cwd() / target).resolve()
+    else:
+        target = kernel.settings.workspace
+    try:
+        target = target.resolve()
+    except OSError:
+        pass
+    if not target.exists() or not target.is_dir():
+        raise HTTPException(404, f"folder not found: {target}")
+
+    dirs: list[dict[str, str]] = []
+    try:
+        entries = sorted(os.scandir(target), key=lambda item: item.name.lower())
+    except OSError as exc:
+        raise HTTPException(400, f"cannot read this folder: {exc}") from exc
+    for entry in entries:
+        try:
+            if not entry.is_dir(follow_symlinks=False):
+                continue
+        except OSError:
+            continue
+        if entry.name.startswith("$") or entry.name in {"System Volume Information", "node_modules", ".git"}:
+            continue
+        dirs.append({"name": entry.name, "path": str(_Path(entry.path))})
+
+    drives: list[str] = []
+    if os.name == "nt":
+        for letter in "ABCDEFGHIJKLMNOPQRSTUVWXYZ":
+            root = f"{letter}:\\"
+            if os.path.exists(root):
+                drives.append(root)
+
+    home = _Path.home()
+    quick: list[dict[str, str]] = []
+    for label, candidate in (
+        ("Home", home),
+        ("Desktop", home / "Desktop"),
+        ("Downloads", home / "Downloads"),
+        ("Documents", home / "Documents"),
+    ):
+        try:
+            if candidate.exists() and candidate.is_dir():
+                quick.append({"name": label, "path": str(candidate)})
+        except OSError:
+            continue
+
+    parent = str(target.parent) if target.parent != target else None
+    return {
+        "path": str(target),
+        "parent": parent,
+        "dirs": dirs,
+        "drives": drives,
+        "quick": quick,
+        "workspace": str(kernel.settings.workspace),
+        "workspace_dir": kernel.settings.workspace_dir,
+    }

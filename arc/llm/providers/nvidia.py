@@ -172,8 +172,21 @@ class NvidiaProvider(Provider):
         elif effort:
             log.warning("%s: ignoring unsupported reasoning_effort=%r", self.id, effort)
 
-        payload.update(getattr(self.config, "extra_body", None) or {})
-        payload.update(request.extra.get("body") or {})
+        # The OpenAI SDK takes extra body fields through its `extra_body` kwarg;
+        # passing them as top-level kwargs raises TypeError.
+        extra_body: dict[str, Any] = {}
+        model_config = next((m for m in self.config.models if m.id == request.model), None)
+        extra_body.update(getattr(model_config, "extra_body", None) or {})
+        extra_body.update(getattr(self.config, "extra_body", None) or {})
+        extra_body.update(request.extra.get("body") or {})
+        # reasoning_effort="none" must also switch off the model's enable_thinking
+        # flag, otherwise the JSON fallback attempts keep thinking and answer in prose.
+        if effort == "none" and "chat_template_kwargs" in extra_body:
+            kwargs = dict(extra_body.get("chat_template_kwargs") or {})
+            kwargs["enable_thinking"] = False
+            extra_body["chat_template_kwargs"] = kwargs
+        if extra_body:
+            payload["extra_body"] = extra_body
         for field in self._dropped:
             payload.pop(field, None)
         if stream:

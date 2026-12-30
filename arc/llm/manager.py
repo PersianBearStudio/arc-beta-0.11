@@ -15,6 +15,7 @@ reports usage and enforces per-request fit.
 
 from __future__ import annotations
 
+import asyncio
 import time
 from collections.abc import AsyncIterator, Sequence
 from typing import Any
@@ -27,6 +28,7 @@ from arc.errors import (
     ProviderAuthError,
     ProviderError,
     ProviderRateLimited,
+    ProviderUnavailable,
 )
 from arc.events import EventBus, get_event_bus
 from arc.llm.providers import build_provider
@@ -46,6 +48,11 @@ from arc.logging_setup import get_logger
 from arc.types import EventKind
 
 log = get_logger(__name__)
+
+#: A stalled provider must never freeze a turn: cap the wait and fail over instead.
+CHAT_TIMEOUT_S = 120.0
+STREAM_FIRST_TIMEOUT_S = 45.0
+STREAM_IDLE_TIMEOUT_S = 90.0
 
 #: Fraction of the context window we allow the prompt to occupy.
 CONTEXT_SAFETY = 0.85
@@ -333,6 +340,38 @@ class ModelManager:
                     )
                 continue
 
+            # An empty body with a clean "stop" finish is not success — it is the
+            # reasoning-budget trap: a model whose hidden reasoning consumes the
+            # whole max_tokens allowance returns no visible text. The user would
+            # see a blank reply, which is indistinguishable from the agent being
+            # broken. Retry once with a bigger budget and reasoning off; if that
+            # still yields nothing, fall through to the next candidate.
+            if _is_empty_answer(result, tools=tools):
+                attempts_total += provider_attempts
+                retry = await self._retry_empty(
+                    transport, provider_config, model, request, role=role
+                )
+                attempts_total += 1
+                if retry is not None and not _is_empty_answer(retry, tools=tools):
+                    result = retry
+                else:
+                    errors.append(f"{provider_config.id}/{model.id}: empty answer")
+                    if index + 1 < len(candidates):
+                        nxt = candidates[index + 1]
+                        fallbacks.append(f"{provider_config.id}/{model.id}")
+                        self.bus.publish(
+                            EventKind.MODEL_FALLBACK,
+                            {
+                                "role": role,
+                                "from": f"{provider_config.id}/{model.id}",
+                                "to": f"{nxt[0].id}/{nxt[1].id}",
+                                "reason": "empty answer",
+                            },
+                            session_id=session_id,
+                            mission_id=mission_id,
+                        )
+                    continue
+
             attempts_total += provider_attempts
             result.attempts = attempts_total
             result.fallbacks = fallbacks
@@ -372,7 +411,11 @@ class ModelManager:
         for attempt in range(provider_config.max_retries + 1):
             attempts += 1
             try:
-                return await transport.chat(request), attempts
+                return await asyncio.wait_for(transport.chat(request), timeout=CHAT_TIMEOUT_S), attempts
+            except TimeoutError as exc:
+                raise ProviderUnavailable(
+                    f"{provider_config.id}: the model did not answer within {CHAT_TIMEOUT_S:.0f}s"
+                ) from exc
             except ProviderAuthError:
                 raise
             except ProviderError as exc:
@@ -413,6 +456,37 @@ class ModelManager:
                 transport.mark_unsupported(param)
                 changed = True
         return changed
+
+    async def _retry_empty(
+        self,
+        transport: Provider,
+        provider_config: ProviderConfig,
+        model: ModelConfig,
+        request: ChatRequest,
+        *,
+        role: str,
+    ) -> ChatResult | None:
+        """Second chance for a model that answered with nothing.
+
+        Re-raises nothing: an empty answer is a routing signal, not an error. A
+        failed retry simply returns ``None`` so the caller moves to the next
+        candidate instead of aborting the whole turn.
+        """
+        try:
+            retry = await transport.chat(_retry_request(request))
+        except ProviderError as exc:
+            log.debug(
+                "empty-answer retry failed for %s/%s: %s", provider_config.id, model.id, exc
+            )
+            return None
+        log.debug(
+            "retried empty answer on %s/%s (role=%s) -> %s chars",
+            provider_config.id,
+            model.id,
+            role,
+            len((retry.text or "").strip()),
+        )
+        return retry
 
     # ------------------------------------------------------------------
     # streaming
@@ -465,17 +539,26 @@ class ModelManager:
             )
             generator = transport.stream(request)
             try:
-                first = await generator.__anext__()
+                first = await asyncio.wait_for(generator.__anext__(), timeout=STREAM_FIRST_TIMEOUT_S)
             except StopAsyncIteration:
                 return
-            except ProviderError as exc:
-                errors.append(f"{provider_config.id}/{model.id}: {exc}")
+            except (ProviderError, TimeoutError) as exc:
+                reason = (
+                    str(exc)
+                    if isinstance(exc, ProviderError)
+                    else f"no response within {STREAM_FIRST_TIMEOUT_S:.0f}s"
+                )
+                errors.append(f"{provider_config.id}/{model.id}: {reason}")
                 self.bus.publish(
                     EventKind.MODEL_FALLBACK,
-                    {"role": role, "from": f"{provider_config.id}/{model.id}", "reason": str(exc)},
+                    {"role": role, "from": f"{provider_config.id}/{model.id}", "reason": reason},
                     session_id=session_id,
                     mission_id=mission_id,
                 )
+                try:
+                    await generator.aclose()
+                except Exception:  # noqa: BLE001
+                    pass
                 continue
             self.bus.publish(
                 EventKind.MODEL_SELECTED,
@@ -485,13 +568,46 @@ class ModelManager:
             )
             self._last_used[f"{provider_config.id}/{model.id}"] = time.time()
             yield first
+            saw_text = bool(first.text or first.tool_call_delta)
+            finish_reason = first.finish_reason or ""
             try:
-                async for chunk in generator:
+                while True:
+                    try:
+                        chunk = await asyncio.wait_for(
+                            generator.__anext__(), timeout=STREAM_IDLE_TIMEOUT_S
+                        )
+                    except StopAsyncIteration:
+                        break
+                    except TimeoutError:
+                        log.warning(
+                            "stream from %s/%s stalled for %.0fs; ending it",
+                            provider_config.id,
+                            model.id,
+                            STREAM_IDLE_TIMEOUT_S,
+                        )
+                        break
                     if chunk.usage is not None:
                         self._record_usage(chunk.usage)
+                    if chunk.text or chunk.tool_call_delta:
+                        saw_text = True
+                    if chunk.finish_reason:
+                        finish_reason = chunk.finish_reason
                     yield chunk
             finally:
                 await generator.aclose()
+            if not saw_text and finish_reason in {"stop", "end_turn", "length", ""}:
+                # Reasoning consumed the whole budget: retry once with reasoning off
+                # and a larger ceiling so the visible answer still arrives.
+                retry_request = _retry_request(request)
+                retry_request.stream = True
+                retry_generator = transport.stream(retry_request)
+                try:
+                    async for chunk in retry_generator:
+                        if chunk.usage is not None:
+                            self._record_usage(chunk.usage)
+                        yield chunk
+                finally:
+                    await retry_generator.aclose()
             return
 
         raise AllProvidersFailed(role, errors)
@@ -540,6 +656,12 @@ class ModelManager:
         # budget for answers that were cut off mid-object.
         strategies.extend([None] * (3 - len(strategies)))
         for index, attempt_schema in enumerate(strategies):
+            # The first attempt lets the model think (configured effort). If that
+            # yields prose instead of JSON, later attempts turn reasoning off so
+            # the structured answer is not drowned by the thinking channel.
+            effort = reasoning_effort
+            if index > 0 and effort is None:
+                effort = "none"
             result = await self.chat(
                 messages,
                 role=role,
@@ -549,7 +671,7 @@ class ModelManager:
                 required_model=required_model,
                 session_id=session_id,
                 mission_id=mission_id,
-                reasoning_effort=reasoning_effort,
+                reasoning_effort=effort,
             )
             last = result
             parsed = extract_json_object(result.text)
@@ -713,6 +835,45 @@ def _looks_like_unsupported_param(error: ProviderError) -> bool:
             "unexpected",
         )
     ) or "max_tokens" in message
+
+
+def _is_empty_answer(result: ChatResult, *, tools: list[ToolSpec] | None = None) -> bool:
+    """True when a completion carries no usable content.
+
+    A response cut off at the token limit with nothing visible is the reasoning
+    budget trap too: the hidden thinking consumed the whole allowance. It is
+    retried like any other empty answer (reasoning off, bigger budget). A response
+    with tool calls is legitimate even when its text is empty.
+    """
+    if result.tool_calls:
+        return False
+    if (result.text or "").strip():
+        return False
+    return result.finish_reason in {"stop", "end_turn", "length", ""}
+
+
+def _retry_request(request: ChatRequest) -> ChatRequest:
+    """A copy of ``request`` that gives the visible answer room to exist.
+
+    Reasoning tokens are billed against the same completion budget as the answer.
+    A model that spends everything on hidden thinking returns nothing, so the retry
+    turns reasoning off and raises the ceiling.
+    """
+    extra = dict(request.extra or {})
+    if "reasoning_effort" in extra:
+        extra["reasoning_effort"] = "none"
+    budget = request.max_tokens or 1024
+    return ChatRequest(
+        messages=list(request.messages),
+        model=request.model,
+        temperature=request.temperature,
+        top_p=request.top_p,
+        max_tokens=min(16_384, max(budget * 3, 2_048)),
+        tools=request.tools,
+        response_format=request.response_format,
+        stop=request.stop,
+        extra=extra,
+    )
 
 
 __all__ = ["ModelManager", "CONTEXT_SAFETY"]

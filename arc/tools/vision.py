@@ -663,7 +663,9 @@ class CursorTool(Tool):
             )
         if not controller.enabled:
             return ToolResult.failure(
-                "cursor mode is off — enable the virtual pointer toggle first"
+                "cursor mode is off — the virtual pointer overlay is disabled. Use the "
+                "`computer` tool for real mouse and keyboard control instead, or ask the "
+                "user to turn on the virtual pointer toggle in the A.R.C UI."
             )
 
         if element is not None and element.get("rect"):
@@ -880,9 +882,46 @@ async def _sleep(seconds: float) -> None:
     await asyncio.sleep(seconds)
 
 
+
+class SendImageTool(Tool):
+    name = "send_image"
+    summary = "Show an image to the user in the chat"
+    description = (
+        "Attach an image file to your reply so the user sees it directly in the chat. "
+        "Use it after screen_capture or browser_screenshot, or with any PNG/JPG/WebP/GIF "
+        "file, whenever the user asks you to send a picture or an image is the answer."
+    )
+    parameters = object_schema(
+        {
+            "path": string_prop("Path to the image file to show."),
+            "caption": string_prop("Short caption shown with the image."),
+        },
+        required=["path"],
+    )
+    risk = Risk.LOW
+    tags = ["vision", "image", "chat"]
+    timeout_s = 20
+
+    async def run(self, ctx: ToolContext, path: str, caption: str = "", **_: Any) -> ToolResult:
+        target = Path(path).expanduser()
+        if not target.is_absolute():
+            target = ctx.workdir / target
+        if not target.exists():
+            return ToolResult.failure(f"image not found: {target}")
+        if target.suffix.lower() not in {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"}:
+            return ToolResult.failure(f"not an image file: {target.name}")
+        label = (caption or "").strip() or target.name
+        return ToolResult.success(
+            f"image sent to the user: {target}",
+            data={"path": str(target), "caption": label},
+            artifacts=[{"kind": "image", "path": str(target), "label": label}],
+        )
+
+
 def build_vision_tools() -> list[Tool]:
     return [
         ScreenCaptureTool(),
+        SendImageTool(),
         ScreenOcrTool(),
         ScreenDescribeTool(),
         ScreenDiffTool(),
@@ -899,6 +938,7 @@ def build_vision_tools() -> list[Tool]:
 
 __all__ = [
     "ScreenCaptureTool",
+    "SendImageTool",
     "ScreenOcrTool",
     "ScreenDescribeTool",
     "ScreenDiffTool",

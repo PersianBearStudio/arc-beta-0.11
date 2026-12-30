@@ -33,6 +33,9 @@ _PROTO_WORD = (
 #: contain the word "call" is left alone.
 _PROTO_RUN_RE = re.compile(rf"(?:<\|[^|>]*\|>|{_PROTO_WORD})+", re.IGNORECASE)
 _ODD_TAIL_RE = re.compile(r"(?:<\|[^|>]*\|>|</?(?:sep|close|start|message)>)+$", re.IGNORECASE)
+#: Mangled tails of in-band tool tags that survive partial stripping, e.g.
+#: ``_key>cmd`` or ``/arg_value>`` left over from ``<arg_key>``/``</arg_value>``.
+_PROTO_FRAGMENT_RE = re.compile(r"/?[a-z_]{0,16}_(?:key|value)>", re.IGNORECASE)
 _BLANKS_RE = re.compile(r"[ \t]+\n")
 _MULTI_NEWLINE_RE = re.compile(r"\n{3,}")
 
@@ -45,6 +48,7 @@ def sanitize_text(text: str) -> str:
     cleaned = _PROTO_RUN_RE.sub(lambda match: "" if "<|" in match.group(0) else match.group(0), cleaned)
     cleaned = _SENTINEL_RE.sub("", cleaned)
     cleaned = _TAG_RE.sub("", cleaned)
+    cleaned = _PROTO_FRAGMENT_RE.sub("", cleaned)
     cleaned = _BLANKS_RE.sub("\n", cleaned)
     cleaned = _MULTI_NEWLINE_RE.sub("\n\n", cleaned)
     return cleaned.strip()
@@ -111,7 +115,7 @@ class StreamSanitizer:
                 continue
             out.append(char)
             index += 1
-        return "".join(out)
+        return _PROTO_FRAGMENT_RE.sub("", "".join(out))
 
     def flush(self) -> str:
         pending, self._pending = self._pending, ""

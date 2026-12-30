@@ -18,36 +18,12 @@ default_role = "reasoning"
 
 # -----------------------------------------------------------------------------
 # Providers. `id/model` is the addressing form used everywhere else.
+#
+# ONLY NVIDIA is configured. Reasoning, coding, fast steps, vision and embeddings
+# are all served by the NVIDIA NIM endpoint. There is deliberately no local runtime
+# and no hosted fallback: a missing NVIDIA key is a loud failure, never a silent
+# downgrade onto a weaker model.
 # -----------------------------------------------------------------------------
-[[providers]]
-id = "local"
-label = "Local runtime"
-kind = "openai"
-base_url = "http://127.0.0.1:11434/v1"
-api_key = "ollama"
-api_key_env = "ARC_LOCAL_API_KEY"
-timeout_s = 300.0
-max_retries = 2
-embed_model = "nomic-embed-text"
-
-  [[providers.models]]
-  id = "qwen3:14b"
-  label = "Qwen3 14B"
-  roles = ["reasoning", "coding", "fast"]
-  context_window = 40960
-  max_output_tokens = 8192
-  supports_tools = true
-  supports_streaming = true
-  quality = 70
-
-  [[providers.models]]
-  id = "qwen3:8b"
-  label = "Qwen3 8B"
-  roles = ["fast", "coding"]
-  context_window = 40960
-  max_output_tokens = 4096
-  supports_tools = true
-  quality = 55
 
 # -----------------------------------------------------------------------------
 # NVIDIA NIM â€” the primary reasoning / vision / tool-calling brain.
@@ -57,15 +33,54 @@ embed_model = "nomic-embed-text"
 # -----------------------------------------------------------------------------
 [[providers]]
 id = "nvidia"
-label = "NVIDIA Nemotron"
+label = "NVIDIA NIM"
 kind = "nvidia"
 base_url = "https://integrate.api.nvidia.com/v1"
 api_key = ""
 api_key_env = "NVIDIA_API_KEY"
 timeout_s = 300.0
 max_retries = 2
-# Applied to every model below unless the model overrides it.
-reasoning_effort = "high"
+# Memory recall embeddings: intentionally NOT configured.
+#
+# Every embedding model on this NVIDIA account fails — the 1B/8B Nemotron embed
+# models report "DEGRADED function cannot be invoked" and the older embedqa/arctic
+# variants are "not found for account". Leaving a name here only makes startup
+# spend seconds probing a dead endpoint before falling back anyway.
+#
+# Without it, memory falls back to the deterministic local feature-hashing
+# vectoriser, which is lexical rather than semantic. The memory view labels the
+# mode honestly. Set this to a working `id` to get true semantic recall.
+# embed_model = ""
+# "none" is deliberate, not a downgrade. Measured on this account: with "high"
+# the reasoning_tokens consume the entire max_tokens budget and the message comes
+# back with EMPTY content after ~19 s; with "none" the same answer arrives
+# correct in ~1.6 s. Reasoning is surfaced separately anyway, so hiding it behind
+# a token budget that starves the answer is the worst of both.
+reasoning_effort = "none"
+
+  # ---- Primary brain: Laguna XS 2.1 ----
+  # Chosen by the user to replace Nemotron as the lead model. Verified live on
+  # this account: Persian chat, correct tool calls (~0.8 s), no vision (the
+  # endpoint rejects images with "multimodal processing is not enabled"), so
+  # vision stays on the Nemotron VL model below.
+  # Reasoning: always on. On NVIDIA NIM the real switch for laguna is
+  # chat_template_kwargs.enable_thinking (reasoning_effort is ignored by this
+  # model): without it the endpoint returns 0 reasoning tokens. With it the model
+  # emits reasoning_content and decides itself how much to think. If the hidden
+  # thinking ever consumes the whole allowance, the manager retries with reasoning
+  # off and a bigger budget. The kernel streams understanding + answer reasoning.
+  [[providers.models]]
+  id = "poolside/laguna-xs-2.1"
+  label = "Laguna XS 2.1"
+  roles = ["reasoning", "coding", "fast"]
+  context_window = 131072
+  max_output_tokens = 8192
+  supports_tools = true
+  supports_streaming = true
+  supports_reasoning = true
+  reasoning_effort = "high"
+  extra_body = { chat_template_kwargs = { enable_thinking = true } }
+  quality = 90
 
   [[providers.models]]
   id = "nvidia/nemotron-3.5-super-vl-120b-a12b"
@@ -77,6 +92,10 @@ reasoning_effort = "high"
   supports_vision = true
   supports_streaming = true
   supports_reasoning = true
+  # Live thinking: with reasoning_effort "none" the endpoint answers instantly but
+  # sends no reasoning_content, so the Thinking panel had nothing to show. With
+  # "high" it streams its reasoning live and still finishes a tool call in ~1.8 s
+  # (measured on the real 42-tool payload), so the agent is both fast and thinking.
   reasoning_effort = "high"
   quality = 95
 
@@ -104,7 +123,7 @@ reasoning_effort = "high"
   supports_tools = true
   supports_streaming = true
   supports_reasoning = true
-  reasoning_effort = "high"
+  reasoning_effort = "none"
   quality = 98
 
   # ---- Fast fallback for cheap steps ----
@@ -130,49 +149,33 @@ reasoning_effort = "high"
   supports_streaming = true
   quality = 76
 
-# Added but disabled: enable and set a key to use a hosted endpoint as a fallback.
-[[providers]]
-id = "hosted"
-label = "Hosted (OpenAI-compatible)"
-kind = "openai"
-base_url = "https://openrouter.ai/api/v1"
-api_key = ""
-api_key_env = "ARC_HOSTED_API_KEY"
-enabled = false
-
+  # ---- Embeddings for memory recall ----
   [[providers.models]]
-  id = "google/gemini-2.5-flash"
-  label = "Gemini 2.5 Flash"
-  roles = ["vision", "fast", "reasoning"]
-  context_window = 1048576
-  max_output_tokens = 8192
-  supports_tools = true
-  supports_vision = true
-  quality = 80
-
-  [[providers.models]]
-  id = "deepseek/deepseek-chat"
-  label = "DeepSeek Chat"
-  roles = ["coding", "reasoning"]
-  context_window = 131072
-  max_output_tokens = 8192
-  supports_tools = true
-  quality = 75
+  id = "nvidia/nemotron-3.5-embed-8b"
+  label = "Nemotron 3.5 Embed 8B"
+  roles = ["embedding"]
+  context_window = 8192
+  max_output_tokens = 0
+  supports_tools = false
+  supports_streaming = false
+  quality = 85
 
 # -----------------------------------------------------------------------------
 # Routing. Leave empty to auto-derive from model `roles` (ordered by quality).
 # First entry wins; the rest are the fallback chain.
 #
-# Qwen4 leads every text role: measured fastest tool-caller with top quality among
-# the non-Nemotron models on this endpoint (~4-7 s for a real planning step). The
-# Nemotron models sit behind it as fallbacks. Vision stays on Nemotron because the
-# only working vision models on this account are the Nemotron VL variants.
+# Nemotron 3.5 Super VL 120B leads every role: measured on the real 42-tool
+# agent payload it answers a tool call in ~1.0-1.8 s and a final reply in ~2-3 s
+# while streaming its reasoning live (quality 95, and it is the only model here
+# with vision). Qwen4 35B and Lightning 30B are the fallbacks; Laguna XS 2.1 is
+# still listed in the models table but is ~20x slower on this account.
 # -----------------------------------------------------------------------------
 [routing]
-reasoning = ["nvidia/qwen/qwen4-35b-a3b", "nvidia/nvidia/nemotron-3-ultra-550b-a55b", "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b", "local/qwen3:14b"]
-coding    = ["nvidia/qwen/qwen4-35b-a3b", "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b", "local/qwen3:14b", "local/qwen3:8b"]
-fast      = ["nvidia/qwen/qwen4-35b-a3b", "nvidia/nvidia/nemotron-3.5-lightning-30b-a3b", "local/qwen3:8b"]
-vision    = ["nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b", "nvidia/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning"]
+reasoning = ["nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b", "nvidia/qwen/qwen4-35b-a3b", "nvidia/nvidia/nemotron-3.5-lightning-30b-a3b"]
+coding    = ["nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b", "nvidia/qwen/qwen4-35b-a3b", "nvidia/nvidia/nemotron-3.5-lightning-30b-a3b"]
+fast      = ["nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b", "nvidia/nvidia/nemotron-3.5-lightning-30b-a3b"]
+vision    = ["nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"]
+embedding = ["nvidia/nvidia/nemotron-3.5-embed-8b"]
 
 # -----------------------------------------------------------------------------
 # Security. Read-only for the agent â€” it can never widen these at runtime.
@@ -231,6 +234,9 @@ max_replans = 3
 max_plan_tasks = 24
 tool_retry = 1
 step_verify = true
+# Native tool calling: the model calls tools directly and reads their real results
+# (OpenCode style) instead of the JSON decide protocol. Much faster and steadier.
+native_tools = true
 
 # -----------------------------------------------------------------------------
 # Memory
@@ -242,3 +248,10 @@ recency_half_life_days = 30.0
 auto_summarize = true
 history_turns = 12
 
+# -----------------------------------------------------------------------------
+# Vision. The agent may send screenshots to the configured vision model so it
+# can actually read the screen (screen_describe / screen_ocr).
+# -----------------------------------------------------------------------------
+[vision]
+allow_cloud_upload = true
+max_image_dim = 1400

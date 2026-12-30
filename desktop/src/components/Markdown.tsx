@@ -17,9 +17,9 @@ type Block =
   | { kind: "rule" }
   | { kind: "paragraph"; text: string };
 
-export function Markdown({ text }: { text: string }) {
+export function Markdown({ text, lang = "en" }: { text: string; lang?: "en" | "fa" }) {
   const blocks = useMemo(() => parseBlocks(text ?? ""), [text]);
-  return <div className="md">{blocks.map((block, index) => renderBlock(block, index))}</div>;
+  return <div className="md">{blocks.map((block, index) => renderBlock(block, index, lang))}</div>;
 }
 
 function parseBlocks(source: string): Block[] {
@@ -111,10 +111,10 @@ function parseBlocks(source: string): Block[] {
   return blocks;
 }
 
-function renderBlock(block: Block, key: number): ReactNode {
+function renderBlock(block: Block, key: number, lang: "en" | "fa"): ReactNode {
   switch (block.kind) {
     case "code":
-      return <CodeBlock key={key} lang={block.lang} body={block.body} />;
+      return <CodeBlock key={key} lang={block.lang} body={block.body} uiLang={lang} />;
     case "heading": {
       const Tag = (`h${Math.min(4, block.level + 1)}` as unknown) as "h2";
       return <Tag key={key} className="md-h">{inline(block.text)}</Tag>;
@@ -186,7 +186,7 @@ function inline(text: string): ReactNode[] {
   return nodes;
 }
 
-function CodeBlock({ lang, body }: { lang: string; body: string }) {
+function CodeBlock({ lang, body, uiLang }: { lang: string; body: string; uiLang: "en" | "fa" }) {
   const [copied, setCopied] = useState(false);
   return (
     <div className="md-pre">
@@ -199,7 +199,7 @@ function CodeBlock({ lang, body }: { lang: string; body: string }) {
             window.setTimeout(() => setCopied(false), 1400);
           }}
         >
-          {copied ? "✓" : "copy"}
+          {copied ? (uiLang === "fa" ? "کپی شد" : "Copied") : uiLang === "fa" ? "کپی" : "Copy"}
         </button>
       </div>
       <pre>

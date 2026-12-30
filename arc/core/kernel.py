@@ -19,6 +19,7 @@ Design commitments visible in this file:
 from __future__ import annotations
 
 import asyncio
+import json
 import time
 from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass, field
@@ -72,17 +73,29 @@ class TurnAttachments:
     images: list[str] = field(default_factory=list)
     names: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
+    #: Every attachment with its on-disk path and kind (text/image/binary).
+    files: list[dict[str, str]] = field(default_factory=list)
 
     @property
     def empty(self) -> bool:
-        return not self.text_blocks and not self.images
+        return not self.text_blocks and not self.images and not self.files and not self.notes
 
     def prompt_block(self) -> str:
-        if not self.text_blocks:
+        if not self.text_blocks and not self.files and not self.notes:
             return ""
         parts: list[str] = ["The user attached these files:"]
+        for item in self.files:
+            kind = item.get("kind", "")
+            line = f"- {item.get('name', 'file')} — path: {item.get('path', '')}"
+            if kind == "image":
+                line += " (image, attached for vision)"
+            elif kind == "binary":
+                line += " (binary file, not inlined — inspect it with the shell or python tools)"
+            parts.append(line)
         for block in self.text_blocks:
             parts.append(f"\n--- {block.get('name', 'file')} ---\n{block.get('text', '')}")
+        for note in self.notes:
+            parts.append(f"Note: {note}")
         return "\n".join(parts)
 
     def to_trace(self) -> dict[str, Any]:
@@ -90,6 +103,7 @@ class TurnAttachments:
             "names": self.names,
             "images": len(self.images),
             "texts": len(self.text_blocks),
+            "files": self.files,
             "notes": self.notes,
         }
 
@@ -465,6 +479,14 @@ class Kernel:
         self.bus.publish(
             EventKind.PHASE_CHANGED, {"phase": Phase.UNDERSTAND.value}, session_id=session_id
         )
+        understanding_reasoning: list[str] = []
+
+        def _on_understanding_reasoning(chunk: str) -> None:
+            understanding_reasoning.append(chunk)
+            self.bus.publish(
+                EventKind.REASONING, {"text": chunk, "phase": "understand"}, session_id=session_id
+            )
+
         intent = await understand(
             self.llm,
             user_text=user_text,
@@ -473,7 +495,12 @@ class Kernel:
             conversation=conversation,
             session_id=session_id,
             cursor_mode=self.settings.cursor.enabled,
+            on_reasoning=_on_understanding_reasoning,
         )
+        if understanding_reasoning:
+            outcome.reasoning.append(
+                {"phase": "understand", "text": "".join(understanding_reasoning)[:4_000]}
+            )
         self.bus.publish(
             EventKind.PHASE_CHANGED,
             {"phase": Phase.UNDERSTAND.value, "done": True, "intent": intent.to_dict()},
@@ -566,9 +593,9 @@ class Kernel:
                     messages,
                     role=answer_role_for(intent.complexity),
                     temperature=0.4,
-                    max_tokens=2_000,
+                    max_tokens=4_000,
+                    reasoning_effort="high",
                     session_id=session_id,
-                    reasoning_effort="low" if intent.complexity == "simple" else "high",
                 )
             except AllProvidersFailed as exc:
                 return f"I could not reach a model to answer that. {exc}"
@@ -596,9 +623,9 @@ class Kernel:
                 messages,
                 role=answer_role_for(intent.complexity),
                 temperature=0.4,
-                max_tokens=2_000,
+                max_tokens=4_000,
+                reasoning_effort="high",
                 session_id=session_id,
-                reasoning_effort="low" if intent.complexity == "simple" else "high",
             ):
                 if chunk.done:
                     break
@@ -607,7 +634,9 @@ class Kernel:
                         reasoning_sink.append(chunk.reasoning)
                     # Live "thinking", shown collapsibly in the transcript.
                     self.bus.publish(
-                        EventKind.REASONING, {"text": chunk.reasoning}, session_id=session_id
+                        EventKind.REASONING,
+                        {"text": chunk.reasoning, "phase": "answer"},
+                        session_id=session_id,
                     )
                 if chunk.text:
                     self.bus.publish(EventKind.TOKEN, {"text": chunk.text}, session_id=session_id)
@@ -691,6 +720,7 @@ class Kernel:
         problems: list[str] = []
         verdict: MissionVerdict | None = None
         plan: Plan | None = None
+        direct_answer = ""
 
         while True:
             # -- plan ---------------------------------------------------
@@ -699,6 +729,17 @@ class Kernel:
                 EventKind.PHASE_CHANGED, {"phase": Phase.PLAN.value, "replan": replans > 0},
                 session_id=session_id, mission_id=mission.id,
             )
+            plan_reasoning: list[str] = []
+
+            def _on_plan_reasoning(chunk: str) -> None:
+                plan_reasoning.append(chunk)
+                self.bus.publish(
+                    EventKind.REASONING,
+                    {"text": chunk, "phase": "plan"},
+                    session_id=session_id,
+                    mission_id=mission.id,
+                )
+
             plan = await self._make_plan(
                 goal=mission.goal,
                 constraints=intent.constraints,
@@ -712,11 +753,20 @@ class Kernel:
                 problems=problems,
                 session_id=session_id,
                 cursor_mode=self.settings.cursor.enabled,
+                on_reasoning=_on_plan_reasoning,
             )
             outcome.plan = plan
 
-            if plan.reasoning:
+            if plan_reasoning:
+                outcome.reasoning.append({"phase": "plan", "text": "".join(plan_reasoning)[:4_000]})
+            elif plan.reasoning:
                 outcome.reasoning.append({"phase": "plan", "text": plan.reasoning})
+                self.bus.publish(
+                    EventKind.REASONING,
+                    {"text": plan.reasoning, "phase": "plan"},
+                    session_id=session_id,
+                    mission_id=mission.id,
+                )
 
             if plan.is_empty:
                 reason = plan.rationale or "the goal cannot be achieved with the available tools"
@@ -729,7 +779,7 @@ class Kernel:
                 )
                 outcome.text = await self._finalize(
                     mission, plan, all_outcomes or [], outcome.verdict, session_id,
-                    extra_note=reason,
+                    extra_note=reason, reasoning_sink=outcome.reasoning,
                 )
                 outcome.error = reason
                 return
@@ -750,6 +800,9 @@ class Kernel:
             )
 
             # -- execute ------------------------------------------------
+            # The model drives: it picks each next action from the *real* result of
+            # the previous one. Executing a graph drawn before the first observation
+            # is what made one bad argument cancel every downstream step.
             outcome.phase_trace.append(Phase.EXECUTE.value)
             self.bus.publish(
                 EventKind.PHASE_CHANGED, {"phase": Phase.EXECUTE.value},
@@ -769,9 +822,54 @@ class Kernel:
                 max_attempts=1 + self.settings.loop.tool_retry,
                 verify_steps=self.settings.loop.step_verify,
             )
-            execution = await executor.run(plan.tasks, task_ids, goal=mission.goal)
+
+            def _add_task(index: int, spec: Any) -> str:
+                task = store.add_task(
+                    mission.id,
+                    spec.title,
+                    seq=len(all_outcomes) + index,
+                    description=spec.description,
+                    tool=spec.tool,
+                    args=spec.args,
+                )
+                return task.id
+
+            observation_text = ""
+            if observation is not None:
+                observation_text = str(
+                    observation.data.get("summary")
+                    or observation.data.get("description")
+                    or json.dumps(observation.data, ensure_ascii=False, default=str)
+                )[:2_000]
+            if self.settings.loop.native_tools:
+                execution = await executor.execute_native(
+                    goal=mission.goal,
+                    tool_specs=self.registry.specs(),
+                    constraints=intent.constraints,
+                    observation=observation_text,
+                    memory=memory_text,
+                    role=answer_role_for(intent.complexity),
+                    next_task_id=_add_task,
+                    max_steps=int(profile["max_tool_calls"]),
+                    plan=plan,
+                )
+            elif self.settings.loop.adaptive_planning:
+                execution = await executor.execute_adaptive(
+                    goal=mission.goal,
+                    tool_catalog=catalog,
+                    constraints=intent.constraints,
+                    observation=observation_text,
+                    memory=memory_text,
+                    role=answer_role_for(intent.complexity),
+                    next_task_id=_add_task,
+                    max_steps=int(profile["max_tool_calls"]),
+                )
+            else:
+                execution = await executor.run(plan.tasks, task_ids, goal=mission.goal)
             outcome.execution = execution
             all_outcomes.extend(execution.outcomes)
+            if execution.reasoning:
+                outcome.reasoning.extend(execution.reasoning)
             try:
                 store.accumulate_mission_usage(
                     mission.id,
@@ -785,13 +883,31 @@ class Kernel:
                     store, tool=failed.tool or "reasoning", error=failed.error or "", mission_id=mission.id
                 )
 
+            if (
+                not execution.outcomes
+                and execution.stop_kind == "finish"
+                and execution.answer.strip()
+            ):
+                # The model answered directly without calling a tool — for example
+                # it needs a clarification from the user. That is a real reply, not
+                # a failed mission with "nothing was attempted".
+                direct_answer = execution.answer.strip()
+                verdict = MissionVerdict(
+                    kind=VerdictKind.SATISFIED,
+                    reason="answered directly without tool steps",
+                    source="rule",
+                )
+                outcome.verdict = verdict
+                break
+
             if execution.cancelled:
                 store.set_mission_status(mission.id, MissionStatus.CANCELLED, error="cancelled by user")
                 outcome.verdict = MissionVerdict(
                     kind=VerdictKind.FAILED, reason="mission cancelled", source="system"
                 )
                 outcome.text = await self._finalize(
-                    mission, plan, all_outcomes, outcome.verdict, session_id
+                    mission, plan, all_outcomes, outcome.verdict, session_id,
+                    reasoning_sink=outcome.reasoning,
                 )
                 return
             if execution.budget_exhausted:
@@ -800,7 +916,8 @@ class Kernel:
                     kind=VerdictKind.FAILED, reason=execution.stopped_reason, source="budget"
                 )
                 outcome.text = await self._finalize(
-                    mission, plan, all_outcomes, outcome.verdict, session_id
+                    mission, plan, all_outcomes, outcome.verdict, session_id,
+                    reasoning_sink=outcome.reasoning,
                 )
                 return
 
@@ -820,6 +937,14 @@ class Kernel:
                 session_id=session_id,
             )
             outcome.verdict = verdict
+            if verdict.reasoning:
+                outcome.reasoning.append({"phase": "verify", "text": verdict.reasoning[:4_000]})
+                self.bus.publish(
+                    EventKind.REASONING,
+                    {"text": verdict.reasoning, "phase": "verify"},
+                    session_id=session_id,
+                    mission_id=mission.id,
+                )
             store.update_mission(mission.id, phase=Phase.VERIFY.value)
 
             if verdict.satisfied or verdict.kind == VerdictKind.NEEDS_APPROVAL:
@@ -863,7 +988,10 @@ class Kernel:
             status,
             error=None if status == MissionStatus.COMPLETED else (verdict.reason if verdict else None),
         )
-        outcome.text = await self._finalize(mission, plan, all_outcomes, verdict, session_id)
+        outcome.text = await self._finalize(
+            mission, plan, all_outcomes, verdict, session_id,
+            reasoning_sink=outcome.reasoning, direct_text=direct_answer,
+        )
         refreshed = store.get_mission(mission.id)
         if refreshed is not None:
             outcome.mission = refreshed
@@ -890,8 +1018,10 @@ class Kernel:
             return await make_plan(self.llm, problems=problems, **kwargs)
         except PlanInvalid as first:
             log.info("plan rejected: %s", first.problems)
+            # The retry goes straight to the fast (no-thinking) path: one slow
+            # attempt is already spent, and the user is waiting.
             try:
-                return await make_plan(self.llm, problems=first.problems, **kwargs)
+                return await make_plan(self.llm, problems=first.problems, skip_stream=True, **kwargs)
             except PlanInvalid as second:
                 raise PlanInvalid(second.problems, raw=second.raw) from second
 
@@ -1000,9 +1130,21 @@ class Kernel:
         session_id: str,
         *,
         extra_note: str = "",
+        reasoning_sink: list[dict[str, str]] | None = None,
+        direct_text: str = "",
     ) -> str:
         steps = [outcome.to_dict() for outcome in outcomes]
-        if self.llm is None:
+        if direct_text:
+            # The model already wrote the reply itself (a finish decision with no
+            # tool steps). Re-summarising it would only paraphrase the answer.
+            text = direct_text
+            self.bus.publish(
+                EventKind.PHASE_CHANGED, {"phase": "answer"}, session_id=session_id, mission_id=mission.id
+            )
+            self.bus.publish(
+                EventKind.TOKEN, {"text": text}, session_id=session_id, mission_id=mission.id
+            )
+        elif self.llm is None:
             text = _fallback_report(mission, steps, verdict, extra_note)
         else:
             body = [
@@ -1010,7 +1152,7 @@ class Kernel:
                 f"Declared success criteria:\n{(plan.success_criteria if plan else '') or '(none)'}",
                 "Steps:",
                 prompts.steps_block(steps),
-                f"Verifier verdict:\n{verdict.reason if verdict else 'not verified'}",
+                f"Verifier verdict: {verdict.kind.value if verdict else 'not verified'}\n{verdict.reason if verdict else ''}",
             ]
             if extra_note:
                 body.append(f"Note from the planner:\n{extra_note}")
@@ -1021,7 +1163,12 @@ class Kernel:
             # Stream the report so the mission answer types out like every other
             # reply. Only if that yields nothing do we fall back to a plain call and
             # finally to a static report — the answer always arrives.
-            text = await self._stream_summary(messages, session_id=session_id, mission_id=mission.id)
+            text = await self._stream_summary(
+                messages,
+                session_id=session_id,
+                mission_id=mission.id,
+                reasoning_sink=reasoning_sink,
+            )
             if not text:
                 for attempt in range(2):
                     try:
@@ -1030,9 +1177,9 @@ class Kernel:
                             role="fast",
                             temperature=0.3,
                             max_tokens=2_000,
+                            reasoning_effort="none",
                             session_id=session_id,
                             mission_id=mission.id,
-                            reasoning_effort="low",
                         )
                         text = result.text.strip()
                         if text:
@@ -1046,10 +1193,16 @@ class Kernel:
         return text
 
     async def _stream_summary(
-        self, messages: list[ChatMessage], *, session_id: str, mission_id: str
+        self,
+        messages: list[ChatMessage],
+        *,
+        session_id: str,
+        mission_id: str,
+        reasoning_sink: list[dict[str, str]] | None = None,
     ) -> str:
         """Stream a mission report, publishing each token as it arrives."""
         collected: list[str] = []
+        reasoning_collected: list[str] = []
         self.bus.publish(
             EventKind.PHASE_CHANGED, {"phase": "answer"}, session_id=session_id, mission_id=mission_id
         )
@@ -1059,16 +1212,17 @@ class Kernel:
                 role="fast",
                 temperature=0.3,
                 max_tokens=2_000,
+                reasoning_effort="none",
                 session_id=session_id,
                 mission_id=mission_id,
-                reasoning_effort="low",
             ):
                 if chunk.done:
                     break
                 if chunk.reasoning:
+                    reasoning_collected.append(chunk.reasoning)
                     self.bus.publish(
                         EventKind.REASONING,
-                        {"text": chunk.reasoning},
+                        {"text": chunk.reasoning, "phase": "answer"},
                         session_id=session_id,
                         mission_id=mission_id,
                     )
@@ -1082,6 +1236,8 @@ class Kernel:
                     )
         except Exception as exc:  # noqa: BLE001 - streaming must never lose the answer
             log.warning("could not stream the mission summary: %s", exc)
+        if reasoning_collected and reasoning_sink is not None:
+            reasoning_sink.append({"phase": "answer", "text": "".join(reasoning_collected)[:4_000]})
         return "".join(collected).strip()
 
     def _abort_mission(self, outcome: MissionOutcome, reason: str) -> None:
@@ -1254,7 +1410,6 @@ class Kernel:
                 role="fast",
                 temperature=0.2,
                 max_tokens=400,
-                reasoning_effort="low",
                 session_id=session_id,
             )
             summary = (result.text or "").strip()
@@ -1399,7 +1554,9 @@ class Kernel:
         self._learn(mission, None, execution.outcomes, verdict, budget)
         status = MissionStatus.COMPLETED if verdict.satisfied else MissionStatus.FAILED
         store.set_mission_status(mission_id, status)
-        outcome.text = await self._finalize(mission, None, execution.outcomes, verdict, session_id)
+        outcome.text = await self._finalize(
+            mission, None, execution.outcomes, verdict, session_id, reasoning_sink=outcome.reasoning
+        )
         self._cancel_events.pop(mission_id, None)
         return outcome
 

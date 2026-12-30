@@ -9,13 +9,14 @@ feedback. Guessing is not an option the kernel has.
 
 from __future__ import annotations
 
+import asyncio
 import json
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
 from arc.core import prompts
-from arc.llm.json_utils import coerce_list, coerce_str
+from arc.llm.json_utils import coerce_list, coerce_str, extract_json_object
 from arc.llm.types import ChatMessage
 from arc.logging_setup import get_logger
 from arc.tools.validate import coerce_scalars, validate
@@ -23,6 +24,11 @@ from arc.tools.validate import coerce_scalars, validate
 log = get_logger(__name__)
 
 MAX_ARGS_CHARS = 4_000
+
+#: A thinking model can trickle reasoning for minutes on a long planning prompt.
+#: Cap the streamed plan attempt; past this the planner switches to the fast
+#: no-thinking path so the mission never stalls in "planning" for the user.
+PLAN_STREAM_TIMEOUT_S = 60.0
 
 
 @dataclass(slots=True)
@@ -86,8 +92,15 @@ async def plan(
     problems: Sequence[str] = (),
     session_id: str | None = None,
     cursor_mode: bool = False,
+    on_reasoning: Callable[[str], None] | None = None,
+    skip_stream: bool = False,
 ) -> Plan:
-    """Ask the model for a plan and validate it. Raises on unusable output."""
+    """Ask the model for a plan and validate it. Raises on unusable output.
+
+    The plan call streams first so the model's thinking is forwarded live while it
+    designs the steps; the collected text is parsed as JSON. When streaming yields
+    nothing usable, the escalating JSON call is used as a fallback.
+    """
     from arc.errors import PlanInvalid
 
     if llm is None:
@@ -117,14 +130,77 @@ async def plan(
         )
 
     messages = [ChatMessage.system(sections[0]), ChatMessage.user("\n\n".join(sections[1:]))]
-    parsed, result = await llm.complete_json(
-        messages, role=role, temperature=0.1, max_tokens=2_000, session_id=session_id
-    )
+
+    streamed_reasoning = False
+
+    def _forward(chunk: str) -> None:
+        nonlocal streamed_reasoning
+        streamed_reasoning = True
+        if on_reasoning is not None:
+            on_reasoning(chunk)
+
+    # _skip_stream: the kernel's retry after a rejected plan goes straight to the
+    # fast path — a second slow thinking attempt has already proven not worth it.
+    async def _collect_stream() -> tuple[str, str]:
+        collected: list[str] = []
+        reasoning_parts: list[str] = []
+        async for chunk in llm.stream(
+            messages, role=role, temperature=0.1, max_tokens=3_000, session_id=session_id
+        ):
+            if chunk.done:
+                break
+            if chunk.reasoning:
+                reasoning_parts.append(chunk.reasoning)
+                _forward(chunk.reasoning)
+            if chunk.text:
+                collected.append(chunk.text)
+        return "".join(collected), "".join(reasoning_parts)
+
+    try:
+        if skip_stream:
+            raise TimeoutError("skipping the streamed attempt for this retry")
+        raw_text, streamed_reason_text = await asyncio.wait_for(
+            _collect_stream(), timeout=PLAN_STREAM_TIMEOUT_S
+        )
+        parsed = extract_json_object(raw_text)
+        if parsed is not None:
+            plan_obj = parse_plan(parsed, raw=raw_text)
+            plan_obj.reasoning = streamed_reason_text[:4_000]
+            validate_plan(plan_obj, tool_list, max_tasks=max_tasks)
+            return plan_obj
+        log.debug("streaming plan produced no JSON (%s chars); falling back", len(raw_text))
+    except PlanInvalid:
+        raise
+    except (asyncio.TimeoutError, TimeoutError):
+        log.warning(
+            "planning stream exceeded %.0fs; retrying without hidden reasoning", PLAN_STREAM_TIMEOUT_S
+        )
+    except Exception as exc:  # noqa: BLE001
+        log.debug("streaming plan failed (%s); falling back to the fast path", exc)
+
+    # Fast path: no hidden reasoning, a direct JSON answer. On NVIDIA NIM this
+    # switches the model's thinking off, so it returns in seconds instead of
+    # spending the whole budget on invisible thought.
+    try:
+        result = await llm.chat(
+            messages,
+            role=role,
+            temperature=0.1,
+            max_tokens=2_400,
+            reasoning_effort="none",
+            session_id=session_id,
+        )
+    except Exception as exc:  # noqa: BLE001
+        raise PlanInvalid(["the planner model is unreachable"], raw=str(exc)) from exc
+
+    parsed = extract_json_object(result.text or "")
     if parsed is None:
         raise PlanInvalid(["the model did not return a JSON plan"], raw=result.text or "")
 
     plan_obj = parse_plan(parsed, raw=result.text or "")
     plan_obj.reasoning = (result.reasoning or "")[:4_000]
+    if not streamed_reasoning and result.reasoning:
+        _forward(result.reasoning)
     validate_plan(plan_obj, tool_list, max_tasks=max_tasks)
     return plan_obj
 
@@ -234,7 +310,7 @@ def _render_tools(tools: list[dict[str, str]]) -> str:
                 kind = "|".join(str(item) for item in prop["enum"])
             rendered_args.append(f"{name}{marker}:{kind}")
         args_text = ", ".join(rendered_args) if rendered_args else "no arguments"
-        lines.append(f"- {tool['name']}({args_text}) — {tool.get('description', '')[:110]}")
+        lines.append(f"- {tool['name']}({args_text}) — {tool.get('description', '')[:64]}")
     return "\n".join(lines)
 
 

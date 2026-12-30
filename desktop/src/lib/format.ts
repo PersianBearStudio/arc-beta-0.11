@@ -22,14 +22,21 @@ export function dateTime(epochSeconds: number | null | undefined): string {
   });
 }
 
-export function relativeTime(epochSeconds: number | null | undefined): string {
+/** Localised, compact "3m ago" label. */
+export function relativeTime(epochSeconds: number | null | undefined, lang: "en" | "fa" = "en"): string {
   if (!epochSeconds) return "—";
   const delta = Date.now() / 1000 - epochSeconds;
-  if (delta < 5) return "just now";
-  if (delta < 60) return `${Math.floor(delta)}s ago`;
-  if (delta < 3600) return `${Math.floor(delta / 60)}m ago`;
-  if (delta < 86400) return `${Math.floor(delta / 3600)}h ago`;
-  return `${Math.floor(delta / 86400)}d ago`;
+  const fa = lang === "fa";
+  if (delta < 10) return fa ? "هم‌اکنون" : "just now";
+  if (delta < 60) return fa ? `${Math.floor(delta)} ثانیه پیش` : `${Math.floor(delta)}s ago`;
+  if (delta < 3600) return fa ? `${Math.floor(delta / 60)} دقیقه پیش` : `${Math.floor(delta / 60)}m ago`;
+  if (delta < 86400) return fa ? `${Math.floor(delta / 3600)} ساعت پیش` : `${Math.floor(delta / 3600)}h ago`;
+  const days = Math.floor(delta / 86400);
+  if (days < 30) return fa ? `${days} روز پیش` : `${days}d ago`;
+  return new Date(epochSeconds * 1000).toLocaleDateString(fa ? "fa-IR" : undefined, {
+    month: "short",
+    day: "numeric",
+  });
 }
 
 export function duration(seconds: number | null | undefined): string {

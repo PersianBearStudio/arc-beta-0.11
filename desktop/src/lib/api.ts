@@ -66,6 +66,7 @@ export const api = {
   settings: () => request<any>("/settings"),
   patchSettings: (patch: Record<string, unknown>) =>
     request<any>("/settings", { method: "PATCH", body: JSON.stringify(patch) }),
+  listDirs: (path?: string) => request<any>(`/fs/dirs${qs({ path })}`),
 
   // virtual cursor (background computer use)
   cursorStatus: () => request<any>("/cursor"),
@@ -114,9 +115,22 @@ export const api = {
 
   // models
   models: () => request<any>("/models"),
+  modelCatalog: () => request<any>("/models/catalog"),
   routing: () => request<any>("/models/routing"),
   modelHealth: () => request<any>("/models/health", { method: "POST" }),
   availableModels: () => request<any>("/models/available"),
+  profiles: () => request<any>("/models/profiles"),
+  applyProfile: (id: string) =>
+    request<any>("/models/profiles", { method: "POST", body: JSON.stringify({ id }) }),
+  setRole: (role: string, models: string[]) =>
+    request<any>("/models/roles", { method: "POST", body: JSON.stringify({ role, models }) }),
+  setEffort: (effort: string) =>
+    request<any>("/models/effort", { method: "POST", body: JSON.stringify({ effort }) }),
+  benchmark: (models: string[] = [], timeoutS = 30) =>
+    request<any>("/models/benchmark", {
+      method: "POST",
+      body: JSON.stringify({ models, timeout_s: timeoutS }),
+    }),
 
   // tools
   tools: () => request<any>("/tools"),

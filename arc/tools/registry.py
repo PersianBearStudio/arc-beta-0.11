@@ -324,6 +324,11 @@ class ToolRegistry:
         else:
             stats.failures += 1
 
+        artifacts: list[dict[str, Any]] = []
+        if result.artifacts:
+            for artifact in result.artifacts:
+                self._register_artifact(tool, artifact, ctx)
+                artifacts.append(dict(artifact))
         self.bus.publish(
             EventKind.TOOL_FINISHED,
             {
@@ -332,20 +337,19 @@ class ToolRegistry:
                 "duration_ms": round(elapsed_ms, 1),
                 "error": result.error,
                 "preview": (result.output or "")[:400],
+                "artifacts": artifacts,
             },
             session_id=ctx.session_id if ctx else None,
             mission_id=ctx.mission_id if ctx else None,
         )
 
-        if result.artifacts:
-            for artifact in result.artifacts:
-                self._register_artifact(tool, artifact, ctx)
-                self.bus.publish(
-                    EventKind.ARTIFACT,
-                    artifact,
-                    session_id=ctx.session_id if ctx else None,
-                    mission_id=ctx.mission_id if ctx else None,
-                )
+        for artifact in artifacts:
+            self.bus.publish(
+                EventKind.ARTIFACT,
+                artifact,
+                session_id=ctx.session_id if ctx else None,
+                mission_id=ctx.mission_id if ctx else None,
+            )
 
         self._audit(tool, args, result, ctx, approval)
         return result

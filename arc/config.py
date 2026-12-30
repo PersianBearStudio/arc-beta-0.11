@@ -294,6 +294,14 @@ class LoopSettings(BaseModel):
     max_plan_tasks: int = 24
     tool_retry: int = 1
     step_verify: bool = True
+    #: Let the model choose each next action from the real result of the previous
+    #: one, instead of executing a task graph drawn before the first observation.
+    #: Off restores the old plan-then-run behaviour.
+    adaptive_planning: bool = True
+    #: Drive the mission with native tool calling (the model calls tools directly and
+    #: reads their real results, OpenCode style) instead of the JSON decide protocol.
+    #: Enabled in config/arc.toml; off keeps the scripted-provider tests on the old loop.
+    native_tools: bool = False
     llm_temperature: float = 0.2
     plan_temperature: float = 0.1
 
@@ -378,9 +386,17 @@ class Settings(BaseSettings):
     port: int = 8760
     log_level: str = "INFO"
     log_json: bool = False
+    #: When set, every request (HTTP and WebSocket) must present this token —
+    #: via ``?token=``, the ``arc_token`` cookie, ``X-ARC-Token`` or a Bearer
+    #: header. Empty keeps the server open for local use only.
+    access_token: str = ""
 
     data_dir: Path = PROJECT_ROOT / "data"
     config_dir: Path = CONFIG_DIR
+    #: Where the agent is allowed to work. Every filesystem tool anchors relative
+    #: paths here, and the UI shows it so the user always knows where files land.
+    #: Empty means "the process working directory", which is what older installs did.
+    workspace_dir: str = ""
 
     providers: list[ProviderConfig] = Field(default_factory=list)
     routing: dict[str, list[str]] = Field(default_factory=dict)
@@ -453,6 +469,22 @@ class Settings(BaseSettings):
     @property
     def db_path(self) -> Path:
         return self.data_dir / "arc.db"
+
+    @property
+    def workspace(self) -> Path:
+        """The resolved working folder the agent operates in.
+
+        Deliberately a property, not a stored field: an empty or relative setting is
+        meaningless to a tool that must anchor an absolute path, so resolution happens
+        once here instead of in every tool.
+        """
+        raw = (self.workspace_dir or "").strip()
+        if not raw:
+            return Path.cwd().resolve()
+        candidate = Path(raw).expanduser()
+        if not candidate.is_absolute():
+            candidate = (PROJECT_ROOT / candidate).resolve()
+        return candidate
 
     @property
     def logs_dir(self) -> Path:
@@ -546,6 +578,33 @@ def _deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any
 #: Errors encountered while reading configuration files. Surfaces in `arc doctor`
 #: so a malformed TOML can never be silently ignored again.
 CONFIG_LOAD_ERRORS: list[str] = []
+
+
+def persist_local_setting(key: str, value: Any) -> None:
+    """Write one top-level setting into ``config/arc.local.toml``, keeping the rest.
+
+    Top-level keys must sit before the first ``[section]`` header, otherwise TOML
+    would attach them to that table.
+    """
+    import json as _json
+    import re as _re
+
+    path = LOCAL_CONFIG_FILE
+    try:
+        text = path.read_text(encoding="utf-8-sig") if path.exists() else ""
+    except OSError:
+        text = ""
+    line = f"{key} = {_json.dumps(value)}" if isinstance(value, str) else f"{key} = {value}"
+    pattern = _re.compile(rf"^{_re.escape(key)}\s*=.*$", _re.MULTILINE)
+    if pattern.search(text):
+        text = pattern.sub(lambda _match: line, text, count=1)
+    else:
+        lines = text.splitlines()
+        insert_at = next((i for i, item in enumerate(lines) if item.strip().startswith("[")), len(lines))
+        lines.insert(insert_at, line)
+        text = "\n".join(lines) + "\n"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8", newline="\n")
 
 
 def _load_toml_files() -> dict[str, Any]:

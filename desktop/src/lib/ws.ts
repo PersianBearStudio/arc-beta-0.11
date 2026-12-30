@@ -1,11 +1,12 @@
 /** WebSocket client with reconnect, backoff and last-sequence replay. */
 
 import { WS_URL } from "./api";
-import { applyEvent, setConnection } from "./store";
+import { actions, applyEvent, setConnection } from "./store";
 import type { StreamEvent } from "./types";
 
 let socket: WebSocket | null = null;
 let attempts = 0;
+let everConnected = false;
 let closedByUser = false;
 let reconnectTimer: number | undefined;
 let lastSeq = 0;
@@ -35,8 +36,14 @@ function open() {
   }
 
   socket.onopen = () => {
+    // First connect: `init()` is already running from the app mount. A later
+    // connect means the kernel came up after the window (desktop launcher) or
+    // was restarted — reload the data so the UI is never left half-empty.
+    const reconnected = everConnected || attempts > 0;
     attempts = 0;
+    everConnected = true;
     setConnection("open");
+    if (reconnected) void actions.init();
     window.clearInterval(pingTimer);
     pingTimer = window.setInterval(() => {
       if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: "ping", ts: Date.now() }));

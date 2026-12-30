@@ -46,3 +46,14 @@ an
 
 # python build/ artifact
 /build/
+
+# --- Rust core build output / local binaries ---
+arc-rs/target/
+bin/
+
+# stray captures and reports written while running missions locally
+shots/
+temp-work/
+server.err
+server.log
+open_programs_report.txt

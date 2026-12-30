@@ -33,6 +33,7 @@ export interface Health {
   started: boolean;
   tools: number;
   providers: string[];
+  engine?: string;
 }
 
 export interface KernelStatus {
@@ -273,6 +274,7 @@ export interface ActivityItem {
 
 /** What a turn actually did, attached to the assistant message. */
 export interface TraceStep {
+  id?: string;
   title: string;
   description?: string;
   tool?: string | null;
@@ -282,11 +284,14 @@ export interface TraceStep {
   error?: string | null;
   duration_ms?: number;
   attempts?: number;
+  artifacts?: Array<{ id?: string; kind: string; label: string; path: string }>;
 }
 
 export interface TraceReasoning {
   phase: string;
   text: string;
+  /** Index of the step this thought led to (absent for understand/plan/verify/answer). */
+  step?: number;
 }
 
 export interface Trace {

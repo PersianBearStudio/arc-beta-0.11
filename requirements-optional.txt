@@ -3,6 +3,7 @@
 
 # Browser automation (Part II - browser control tool)
 playwright>=1.48
+steel-sdk==0.25.0
 
 # Local speech-to-text (offline). Large; skip if you use a cloud STT provider.
 faster-whisper>=1.0.3
