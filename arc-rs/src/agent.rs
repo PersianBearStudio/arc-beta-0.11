@@ -351,6 +351,14 @@ pub async fn run_turn(
                 Some(&mission_id),
             );
         };
+        let mut status_cb = |payload: Value| {
+            state.bus.publish(
+                "agent.status",
+                payload,
+                Some(&session_id),
+                Some(&mission_id),
+            );
+        };
         let outcome: LlmOutcome = match state
             .llm
             .stream(
@@ -361,6 +369,7 @@ pub async fn run_turn(
                 0.2,
                 false,
                 Some(&cancel),
+                &mut status_cb,
                 &mut reasoning_cb,
                 &mut text_cb,
                 &mut tool_cb,

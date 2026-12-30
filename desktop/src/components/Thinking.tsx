@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
-import type { Trace } from "../lib/types";
+import type { LiveStatus, Trace } from "../lib/types";
 import { api } from "../lib/api";
 import { buildTimeline, fmtMs, phaseLabel, previewResult, toolIcon } from "../lib/timeline";
 import { Icon } from "./ui";
@@ -7,18 +7,12 @@ import { Icon } from "./ui";
 /**
  * The live "thinking" panel.
  *
- * Deliberately has no fixed pipeline. The old version drew seven stage pills —
- * observe, understand, plan, execute, verify, learn, answer — which was a lie: the
- * agent decides what to do at runtime and skips whole stages constantly, so the
- * rail showed "steps" that never happened and hid ones that did.
- *
- * This shows only what the agent actually did, in the order it did it:
- *   · an animated core that says "alive" at a glance,
- *   · the verbatim reasoning stream of every phase (understand, plan, decide,
- *     verify, answer) — nothing hidden,
- *   · each thought placed right above the step it produced,
- *   · the plan the model wrote, with every task's live status,
- *   · the real tool calls, with results and artifacts inline.
+ * Shows only what the agent actually did, in the order it did it — plus, while
+ * it is waiting on the model, the real stage it is in (sent by the core's
+ * `agent.status` events): connecting, sending the tools, waiting for the first
+ * token, thinking, preparing a tool call, writing the answer, or falling back
+ * to the next model. Nothing is faked: every label comes from an event or the
+ * trace itself.
  */
 
 /** Types text out at a readable pace even when it arrives in bursts. */
@@ -55,35 +49,234 @@ function Stream({ text }: { text: string }) {
   );
 }
 
-/** What the agent is doing *right now*, from its own state — not from a script. */
-function headline(trace: Trace, lang: "en" | "fa"): string {
-  const fa = lang === "fa";
-  const running = (trace.steps ?? []).find((step) => step.status === "running");
-  if (running?.title) return running.title;
+type Tone = "prep" | "connect" | "wait" | "think" | "tool" | "write" | "warn" | "error";
+
+interface StageInfo {
+  key: string;
+  tone: Tone;
+  label: string;
+  detail: string;
+}
+
+interface JourneyStep {
+  key: string;
+  label: string;
+  state: "done" | "active" | "pending";
+}
+
+function prettyModel(value?: string | null): string {
+  const raw = String(value ?? "").trim();
+  if (!raw) return "";
+  const parts = raw.split("/").filter(Boolean);
+  const name = parts.length > 1 ? parts[parts.length - 1] : parts[0] ?? "";
+  return name.length > 36 ? `${name.slice(0, 34)}…` : name;
+}
+
+function clip(value: unknown, limit = 120): string {
+  const text = String(value ?? "").replace(/\s+/g, " ").trim();
+  return text.length > limit ? `${text.slice(0, limit)}…` : text;
+}
+
+/** The agent's real, current activity: core status events first, then the trace itself. */
+function deriveStage(
+  trace: Trace,
+  status: LiveStatus | null | undefined,
+  streaming: boolean,
+  fa: boolean,
+): StageInfo {
+  const steps = trace.steps ?? [];
+  const running = [...steps].reverse().find((step) => step.status === "running");
   const phases = (trace.phases ?? []).filter(Boolean);
-  const phase = phases[phases.length - 1];
-  if (phase === "plan") return fa ? "در حال برنامه‌ریزی" : "Planning the steps";
-  if (phase === "understand") return fa ? "در حال درک درخواست" : "Understanding the request";
-  if (phase === "verify") return fa ? "در حال بررسی نتیجه" : "Verifying the result";
-  if (phase === "answer") return fa ? "در حال نوشتن پاسخ" : "Writing the answer";
-  if (trace.plan?.rationale || (trace.plan?.tasks ?? []).length > 0) {
-    return fa ? "در حال اجرای نقشه" : "Executing the plan";
+  const lastPhase = phases[phases.length - 1];
+  const hasReasoning = (trace.reasoning ?? []).some((item) => item.text?.trim());
+  const stage = String(status?.stage || "");
+  const tool = status?.tool || running?.tool || "";
+  const tools = typeof status?.tools === "number" && status.tools > 0 ? status.tools : 0;
+
+  if (stage === "error") {
+    return {
+      key: "error",
+      tone: "error",
+      label: fa ? "خطای مدل" : "Model error",
+      detail: clip(status?.error) || (fa ? "ارتباط با مدل ناموفق بود" : "The model call failed"),
+    };
   }
-  if ((trace.reasoning ?? []).some((item) => item.text?.trim())) {
-    return fa ? "در حال اندیشیدن" : "Thinking it through";
+  if (stage === "fallback") {
+    const from = prettyModel(status?.from);
+    const to = prettyModel(status?.to);
+    return {
+      key: "fallback",
+      tone: "warn",
+      label: fa ? "امتحان مدل بعدی" : "Trying the next model",
+      detail: `${from || "?"} → ${to || "?"}`,
+    };
   }
-  return fa ? "در حال بررسی" : "Working on it";
+  if (stage === "retrying") {
+    return {
+      key: "retrying",
+      tone: "warn",
+      label: fa ? "تلاش دوباره" : "Retrying",
+      detail: `${fa ? "تلاش" : "attempt"} ${status?.attempt ?? 2}${status?.detail ? ` · ${clip(status.detail, 80)}` : ""}`,
+    };
+  }
+  if (running) {
+    const title = clip(running.title || running.tool || "", 70);
+    return {
+      key: "tool",
+      tone: "tool",
+      label: fa ? "در حال اجرای ابزار" : "Running a tool",
+      detail: running.tool ? `${title} · ${running.tool}` : title,
+    };
+  }
+  if (stage === "tool_call") {
+    return {
+      key: "tool_call",
+      tone: "tool",
+      label: fa ? "آماده‌سازی ابزار" : "Preparing a tool call",
+      detail: tool
+        ? `${fa ? "ابزار" : "tool"}: ${tool}`
+        : fa
+          ? "مدل در حال انتخاب ابزار است…"
+          : "The model is choosing a tool…",
+    };
+  }
+  if (stage === "writing" || streaming) {
+    return {
+      key: "writing",
+      tone: "write",
+      label: fa ? "در حال نوشتن پاسخ" : "Writing the answer",
+      detail: fa ? "پاسخ در حال استریم است…" : "Streaming the answer…",
+    };
+  }
+  if (stage === "thinking" || hasReasoning) {
+    return {
+      key: "thinking",
+      tone: "think",
+      label: fa ? "در حال اندیشیدن" : "Thinking it through",
+      detail: fa ? "مدل دارد فکر می‌کند…" : "The model is thinking…",
+    };
+  }
+  if (stage === "waiting") {
+    return {
+      key: "waiting",
+      tone: "wait",
+      label: fa ? "در انتظار پاسخ مدل" : "Waiting for the model",
+      detail: fa ? "در انتظار اولین توکن…" : "Waiting for the first token…",
+    };
+  }
+  if (stage === "connecting") {
+    return {
+      key: "connecting",
+      tone: "connect",
+      label: fa ? "اتصال به مدل" : "Connecting to the model",
+      detail: tools
+        ? fa
+          ? `ارسال درخواست و ${tools} ابزار…`
+          : `Sending the request and ${tools} tools…`
+        : fa
+          ? "در حال ارسال درخواست…"
+          : "Sending the request…",
+    };
+  }
+  if (lastPhase === "plan") {
+    return { key: "plan", tone: "think", label: fa ? "در حال برنامه‌ریزی" : "Planning the steps", detail: fa ? "نوشتن نقشه‌ی کار…" : "Writing the plan…" };
+  }
+  if (lastPhase === "understand") {
+    return { key: "understand", tone: "think", label: fa ? "در حال درک درخواست" : "Understanding the request", detail: fa ? "خواندن خواسته‌ی شما…" : "Reading your request…" };
+  }
+  if (lastPhase === "verify") {
+    return { key: "verify", tone: "think", label: fa ? "در حال بررسی نتیجه" : "Verifying the result", detail: fa ? "کنترل خروجی…" : "Checking the outcome…" };
+  }
+  if (lastPhase === "answer") {
+    return { key: "writing", tone: "write", label: fa ? "در حال نوشتن پاسخ" : "Writing the answer", detail: fa ? "پاسخ در حال استریم است…" : "Streaming the answer…" };
+  }
+  if (lastPhase === "decide" || lastPhase === "execute") {
+    return {
+      key: "waiting",
+      tone: "wait",
+      label: fa ? "مدل در حال فکر کردن است" : "The model is thinking",
+      detail: fa ? "در انتظار اولین توکن…" : "Waiting for the first token…",
+    };
+  }
+  return {
+    key: "preparing",
+    tone: "prep",
+    label: fa ? "آماده‌سازی درخواست" : "Preparing the request",
+    detail: tools
+      ? fa
+        ? `ارسال ${tools} ابزار به مدل…`
+        : `Sending ${tools} tools to the model…`
+      : fa
+        ? "در حال آماده‌سازی…"
+        : "Getting ready…",
+  };
+}
+
+function deriveJourney(
+  trace: Trace,
+  status: LiveStatus | null | undefined,
+  streaming: boolean,
+  stage: StageInfo,
+  fa: boolean,
+): JourneyStep[] {
+  const steps = trace.steps ?? [];
+  const running = steps.some((step) => step.status === "running");
+  const hasReasoning = (trace.reasoning ?? []).some((item) => item.text?.trim());
+  const stageKey = String(status?.stage || "");
+  const active = stage.key;
+
+  const reachedModel =
+    ["waiting", "thinking", "writing", "tool_call", "fallback", "retrying"].includes(stageKey) ||
+    hasReasoning ||
+    steps.length > 0 ||
+    streaming ||
+    ["thinking", "writing", "tool", "tool_call"].includes(active);
+
+  let thinkState: JourneyStep["state"] = "pending";
+  if (["thinking", "waiting", "tool_call"].includes(active)) thinkState = "active";
+  else if (["writing", "tool"].includes(active) || steps.length > 0 || streaming) thinkState = "done";
+  else if (hasReasoning) thinkState = "active";
+
+  const items: JourneyStep[] = [
+    {
+      key: "connect",
+      label: fa ? "اتصال و ارسال" : "Connect",
+      state: reachedModel ? "done" : ["preparing", "connecting"].includes(active) ? "active" : "pending",
+    },
+    {
+      key: "think",
+      label: fa ? "اندیشیدن" : "Think",
+      state: thinkState,
+    },
+  ];
+  if (steps.length > 0) {
+    items.push({
+      key: "tools",
+      label: fa ? "ابزارها" : "Tools",
+      state: running ? "active" : "done",
+    });
+  }
+  items.push({
+    key: "answer",
+    label: fa ? "پاسخ" : "Answer",
+    state: streaming || active === "writing" ? "active" : "pending",
+  });
+  return items;
 }
 
 export function Thinking({
   trace,
   elapsed,
   lang,
+  status,
+  streaming = false,
   onArtifact,
 }: {
   trace: Trace;
   elapsed: number;
   lang: "en" | "fa";
+  status?: LiveStatus | null;
+  streaming?: boolean;
   onArtifact?: (artifact: { id?: string; kind: string; label: string; path: string }) => void;
 }) {
   const fa = lang === "fa";
@@ -91,6 +284,10 @@ export function Thinking({
   const planTasks = (trace.plan?.tasks ?? []) as Array<Record<string, any>>;
   const done = steps.filter((step) => step.status === "done").length;
   const failed = steps.filter((step) => step.status === "failed").length;
+  const stage = deriveStage(trace, status, streaming, fa);
+  const journey = deriveJourney(trace, status, streaming, stage, fa);
+  const modelName = prettyModel(status?.model || trace.model);
+  const attempt = status?.attempt ?? 1;
 
   const reasoningEntries = useMemo(
     () => (trace.reasoning ?? []).filter((item) => item.text && item.text.trim()),
@@ -112,6 +309,7 @@ export function Thinking({
   const phases = (trace.phases ?? []).filter(Boolean);
   const currentPhase = phases[phases.length - 1];
   const firstStepIndex = timeline.findIndex((item) => item.kind === "step");
+  const waiting = timeline.length === 0;
 
   const looseArtifacts = (trace.artifacts ?? []).filter(
     (artifact) =>
@@ -169,7 +367,7 @@ export function Thinking({
     ) : null;
 
   return (
-    <div className="thinking" role="status" aria-live="polite">
+    <div className={`thinking tone-${stage.tone}`} role="status" aria-live="polite" data-stage={stage.key}>
       <div className="think-shimmer" aria-hidden="true" />
 
       <div className="think-head">
@@ -180,10 +378,10 @@ export function Thinking({
         </span>
 
         <span
-          className={`think-activity ${timeline.length === 0 ? "waiting" : ""}`}
-          key={headline(trace, lang)}
+          className={`think-activity ${waiting ? "waiting" : ""}`}
+          key={stage.label}
         >
-          {headline(trace, lang)}
+          {stage.label}
         </span>
 
         {phases.length > 0 && (
@@ -212,16 +410,49 @@ export function Thinking({
         )}
       </div>
 
-      <div className="think-flow" ref={flowRef}>
-        {timeline.length === 0 && (
-          <div className="think-waiting">
-            <span className="think-waiting-dots" aria-hidden="true">
-              <i />
-              <i />
-              <i />
+      <div className={`think-live tone-${stage.tone}`} data-stage={stage.key}>
+        <div className="think-live-row">
+          <span className="think-live-bars" aria-hidden="true">
+            <i />
+            <i />
+            <i />
+            <i />
+          </span>
+          <div className="think-live-copy">
+            <span className="think-live-detail" key={stage.detail}>
+              {stage.detail}
             </span>
-            <span>{fa ? "مدل در حال فکر کردن است…" : "The model is thinking…"}</span>
-            <span className="think-waiting-bar" aria-hidden="true" />
+          </div>
+          <span className="think-live-chips">
+            {modelName && (
+              <span className="think-chip model" title={status?.ref || status?.model || trace.model || ""}>
+                {modelName}
+              </span>
+            )}
+            {attempt > 1 && (
+              <span className="think-chip warn">{fa ? `تلاش ${attempt}` : `attempt ${attempt}`}</span>
+            )}
+          </span>
+        </div>
+        <div className="think-journey" aria-label={fa ? "مراحل کار" : "Progress"}>
+          {journey.map((item) => (
+            <span key={item.key} className={`think-journey-step ${item.state}`}>
+              <i aria-hidden="true" />
+              {item.label}
+            </span>
+          ))}
+        </div>
+      </div>
+
+      <div className="think-flow" ref={flowRef}>
+        {waiting && (
+          <div className="think-waiting rich" aria-hidden="true">
+            <span className="think-wave">
+              {[0, 1, 2, 3, 4, 5, 6, 7, 8].map((index) => (
+                <i key={index} style={{ animationDelay: `${index * 0.085}s` }} />
+              ))}
+            </span>
+            <span className="think-waiting-bar" />
           </div>
         )}
         {timeline.map((item, position) => {

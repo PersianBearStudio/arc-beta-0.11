@@ -294,6 +294,27 @@ export interface TraceReasoning {
   step?: number;
 }
 
+export interface LiveStatus {
+  stage: string;
+  role?: string;
+  provider?: string;
+  model?: string;
+  ref?: string;
+  tool?: string;
+  attempt?: number;
+  tools?: number;
+  payload_bytes?: number;
+  elapsed_s?: number;
+  first_token_s?: number;
+  from?: string;
+  to?: string;
+  reason?: string;
+  error?: string;
+  detail?: string;
+  candidates?: string[];
+  at?: number;
+}
+
 export interface Trace {
   phases?: string[];
   duration_s?: number;

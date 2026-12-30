@@ -666,6 +666,8 @@ export function Home({
                       elapsed={elapsed}
                       lang={state.lang}
                       trace={state.liveTrace}
+                      status={state.liveStatus}
+                      streaming={Boolean(stream)}
                       onArtifact={setPreview}
                     />
                   ) : !stream ? (
