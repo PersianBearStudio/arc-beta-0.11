@@ -84,7 +84,7 @@ discovery checks Chrome, Chromium, Edge and Brave in their standard locations an
 | `agent.rs` | native tool-calling loop: system prompt, history, live reasoning/token/tool events, approval gate, repeat guard, mission trace |
 | `approvals.rs` | approval broker (`approval.requested` / `approval.decided`) |
 | `server.rs` | axum router: `/api/*`, `/ws`, `/ui`, access-token auth (`?token=` → `arc_token` cookie) |
-| `tools/` | the 42 tools: fs, shell, web, browser (CDP to Chrome/Edge/Chromium), vision, git, memory, … (Windows branches and POSIX branches behind `cfg`) |
+| `tools/` | the 54 tools: fs, shell, web, browser (CDP to Chrome/Edge/Chromium), vision, git, memory, … (Windows branches and POSIX branches behind `cfg`) |
 
 Events emitted during one turn: `turn.started`, `phase.changed`, `reasoning`,
 `token`, `task.updated` (also while a tool call is still being formed),

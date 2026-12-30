@@ -25,7 +25,7 @@ $accent = "${esc}[38;2;46;230;214m"
 $green = "${esc}[38;2;126;231;135m"
 $yellow = "${esc}[38;2;250;204;21m"
 $red = "${esc}[38;2;251;92;125m"
-$releaseUrl = "https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta"
+$releaseUrl = "https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v1.0.0"
 
 function Write-GradientLine([string]$text) {
     $n = $text.Length
@@ -48,7 +48,7 @@ function Show-Banner {
     Write-GradientLine "  / _ \ | |_) | |"
     Write-GradientLine " / ___ \|  _ <| |___"
     Write-GradientLine "/_/   \_\_| \_\\____|"
-    Write-Host "${dim}   Autonomous Reasoning Core - beta 0.11 - Windows installer${reset}"
+    Write-Host "${dim}   Autonomous Reasoning Core - v1.0.0 - Windows installer${reset}"
     Write-Host ''
 }
 

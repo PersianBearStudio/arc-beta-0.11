@@ -37,7 +37,7 @@ fn build_state(settings: Settings) -> Result<Arc<AppState>, String> {
     let approvals = Arc::new(ApprovalBroker::new());
     let http = reqwest::Client::builder()
         .connect_timeout(std::time::Duration::from_secs(20))
-        .user_agent("ARC/0.11 (+native agent core)")
+        .user_agent("ARC/1.0 (+native agent core)")
         .build()
         .map_err(|e| format!("cannot build the HTTP client: {e}"))?;
     let _ = root;

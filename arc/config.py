@@ -391,7 +391,7 @@ class Settings(BaseSettings):
 
     app_name: str = "A.R.C"
     app_tagline: str = "Autonomous Reasoning Core"
-    version: str = "0.11.0b1"
+    version: str = "1.0.0"
     host: str = "127.0.0.1"
     port: int = 8760
     log_level: str = "INFO"

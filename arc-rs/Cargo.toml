@@ -1,6 +1,6 @@
 [package]
 name = "arc-core"
-version = "0.11.0"
+version = "1.0.0"
 edition = "2021"
 description = "A.R.C native core — autonomous agent runtime in Rust"
 

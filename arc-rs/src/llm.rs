@@ -118,7 +118,7 @@ impl LlmClient {
         let http = reqwest::Client::builder()
             .connect_timeout(Duration::from_secs(20))
             .pool_max_idle_per_host(8)
-            .user_agent("ARC/0.11 (+native agent core)")
+            .user_agent("ARC/1.0 (+native agent core)")
             .build()
             .unwrap_or_else(|_| reqwest::Client::new());
         Self { http, settings, bus }

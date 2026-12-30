@@ -4,10 +4,10 @@
 > Rule enforced throughout: nothing is listed as working unless a test, a doctor
 > probe, or a real end-to-end run demonstrated it. Gaps are named, not hidden.
 
-- **Version:** 0.1.0
+- **Version:** 1.0.0
 - **Target:** Windows 11
 - **Verified on:** Windows 11 Pro 22621 · Python 3.14.6 · Node 24.16 · Chromium 152 (WebView2 151)
-- **Primary brain:** `qwen/qwen4-35b-a3b` via NVIDIA NIM (every text role)
+- **Primary brain:** `nvidia/nemotron-3-ultra-550b-a55b` via NVIDIA NIM (reasoning / coding / fast) with `qwen/qwen4-35b-a3b` and `nvidia/nemotron-3.5-lightning` as fallbacks
 - **Vision:** `nvidia/nemotron-3.5-super-vl-120b-a12b` (only working vision model on this account)
 - **Interface:** one conversation (talk or type), no panels; full history and traces
 - **Suite:** offline (hermetic) + 10 live wire tests
