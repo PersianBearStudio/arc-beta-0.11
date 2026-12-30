@@ -112,6 +112,43 @@ def _trim_to_balanced(text: str) -> str | None:
     return None
 
 
+def _escape_control_chars(text: str) -> str:
+    """Escape raw control characters that sit inside JSON string values.
+
+    Models sometimes write a real newline or tab inside a string instead of
+    ``\\n`` / ``\\t``. ``json.loads`` rejects that as an invalid control character,
+    so an otherwise complete object was thrown away (and the caller retried the
+    same request three times). Escaping them keeps the content intact.
+    """
+    escapes = {"\n": "\\n", "\r": "\\r", "\t": "\\t", "\b": "\\b", "\f": "\\f"}
+    out: list[str] = []
+    in_string = False
+    escape = False
+    for ch in text:
+        if in_string:
+            if escape:
+                escape = False
+                out.append(ch)
+                continue
+            if ch == "\\":
+                escape = True
+                out.append(ch)
+                continue
+            if ch == '"':
+                in_string = False
+                out.append(ch)
+                continue
+            if ord(ch) < 0x20:
+                out.append(escapes.get(ch, f"\\u{ord(ch):04x}"))
+                continue
+            out.append(ch)
+            continue
+        if ch == '"':
+            in_string = True
+        out.append(ch)
+    return "".join(out)
+
+
 def _repair(text: str) -> str | None:
     candidate = text.strip()
     if candidate.startswith("```"):
@@ -119,6 +156,7 @@ def _repair(text: str) -> str | None:
         if candidate[:4].lower() == "json":
             candidate = candidate[4:]
     candidate = candidate.strip()
+    candidate = _escape_control_chars(candidate)
     candidate = re.sub(r",\s*([}\]])", r"\1", candidate)
     candidate = candidate.replace("\u201c", '"').replace("\u201d", '"')
     candidate = candidate.replace("\u2018", "'").replace("\u2019", "'")

@@ -3,29 +3,24 @@ import { createPortal } from "react-dom";
 import { Markdown } from "../components/Markdown";
 import { ArtifactPreview } from "../components/ArtifactPreview";
 import { DiffView } from "../components/DiffView";
-import { Board } from "../components/Board";
 import { Palette, Shortcuts, type Command } from "../components/Palette";
 import { TraceView } from "../components/Trace";
 import { Thinking } from "../components/Thinking";
+import { WorkspacePicker } from "../components/WorkspacePicker";
+import { Icon } from "../components/ui";
 import { WavRecorder } from "../lib/recorder";
+import { api } from "../lib/api";
 import { actions, useStore } from "../lib/store";
-import { makeT } from "../lib/i18n";
+import { makeT, type T } from "../lib/i18n";
+import { chord } from "../lib/keys";
 import type { Trace } from "../lib/types";
 
-const SUGGESTIONS: Record<"en" | "fa", { title: string; prompt: string }[]> = {
-  fa: [
-    { title: "صفحه‌ام را ببین", prompt: "الان روی صفحه‌ام چه چیزی باز است؟" },
-    { title: "دانلود را مرتب کن", prompt: "فایل‌های پوشه دانلود را دسته‌بندی کن و بگو چه کاری کردی" },
-    { title: "یک فایل بساز", prompt: "یک فایل متنی به نام یادداشت.txt روی دسکتاپ بساز و داخلش بنویس: سلام" },
-    { title: "خلاصه‌ام کن", prompt: "با توجه به حافظه‌ات، امروز چه کارهایی انجام دادیم؟" },
-  ],
-  en: [
-    { title: "Look at my screen", prompt: "What is open on my screen right now?" },
-    { title: "Tidy Downloads", prompt: "Sort the files in my Downloads folder and tell me what you did" },
-    { title: "Create a file", prompt: "Create a text file called notes.txt on my Desktop containing: hello" },
-    { title: "Catch me up", prompt: "From your memory, what did we work on today?" },
-  ],
-};
+const SUGGESTIONS: { icon: string; titleKey: string; promptKey: string }[] = [
+  { icon: "monitor", titleKey: "sug.screen.title", promptKey: "sug.screen.prompt" },
+  { icon: "folder", titleKey: "sug.downloads.title", promptKey: "sug.downloads.prompt" },
+  { icon: "file", titleKey: "sug.file.title", promptKey: "sug.file.prompt" },
+  { icon: "chat", titleKey: "sug.recap.title", promptKey: "sug.recap.prompt" },
+];
 
 function greeting(lang: "en" | "fa"): string {
   const hour = new Date().getHours();
@@ -39,63 +34,99 @@ function greeting(lang: "en" | "fa"): string {
   return "Good evening";
 }
 
-/**
- * Reveal the model's answer at a steady, human pace.
- *
- * The previous version wrapped the last N tokens of the string in spans whose React
- * keys shifted on every incoming token, so the whole tail unmounted and replayed its
- * fade ~every frame — it flickered instead of typing. This instead smooths however
- * fast tokens actually arrive into a character reveal that never trails far behind:
- * the deeper the backlog, the faster it catches up. Markdown is rendered live, so the
- * text that types out is already formatted and nothing "snaps" when the turn ends.
- */
-function StreamingAnswer({ text, ready, onReady }: { text: string; ready: boolean; onReady: () => void }) {
-  const [shown, setShown] = useState(0);
-  const targetRef = useRef(text.length);
-  const shownRef = useRef(shown);
-  targetRef.current = text.length;
-  shownRef.current = shown;
+/** A typewriter line under the greeting that cycles through what the agent can do. */
+function RotatingLine({ lang }: { lang: "en" | "fa" }) {
+  const t = makeT(lang);
+  const lines = [0, 1, 2, 3, 4].map((index) => t(`home.rotate.${index}`));
+  const [index, setIndex] = useState(0);
+  const [shown, setShown] = useState("");
 
   useEffect(() => {
-    let raf = 0;
-    const tick = () => {
-      const target = targetRef.current;
-      const current = shownRef.current;
-      if (current < target) {
-        const backlog = target - current;
-        // Exponential catch-up: gentle for a slow trickle, decisive for a burst, but
-        // capped so a huge dump still visibly types instead of snapping.
-        const speed = Math.min(30, Math.max(1, Math.ceil(backlog / 9)));
-        const next = Math.min(target, current + speed);
-        shownRef.current = next;
-        setShown(next);
+    let cancelled = false;
+    let hold = 0;
+    const text = lines[index] ?? "";
+    setShown("");
+    let cursor = 0;
+    const timer = window.setInterval(() => {
+      if (cancelled) return;
+      cursor += 1;
+      setShown(text.slice(0, cursor));
+      if (cursor >= text.length) {
+        window.clearInterval(timer);
+        hold = window.setTimeout(() => setIndex((current) => (current + 1) % lines.length), 2400);
       }
-      raf = requestAnimationFrame(tick);
+    }, 28);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      window.clearTimeout(hold);
     };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [index, lang]);
 
-  // When the answer is fully revealed *and* the stored row is waiting, hand over.
-  useEffect(() => {
-    if (ready && shown >= text.length) onReady();
-  }, [ready, shown, text.length, onReady]);
-
-  return <Markdown text={text.slice(0, Math.min(shown, text.length))} />;
+  return (
+    <span className="welcome-rotator" aria-live="off">
+      <span className="welcome-rotator-text">{shown}</span>
+      <i className="welcome-rotator-caret" aria-hidden="true" />
+    </span>
+  );
 }
 
 function shortModel(id: string | undefined): string {
-  if (!id) return "no model";
-  return id.split("/").pop() ?? id;
+  if (!id) return "—";
+  return id.split("/").filter(Boolean).pop() ?? id;
 }
 
-/** Overlays live on <body>: inside the shell they would be clamped by its
- *  stacking context, which is how the palette ended up painted under the chat. */
+function phaseLabel(phase: string, t: T): string {
+  const key = `phase.${phase}`;
+  const label = t(key);
+  return label === key ? phase : label;
+}
+
+/**
+ * Reveal the model's answer at a steady, human pace.
+ * Smooths however fast tokens actually arrive into a character reveal that never
+ * trails far behind: the deeper the backlog, the faster it catches up.
+ */
+function StreamingAnswer({
+  text,
+  ready,
+  onReady,
+  lang,
+}: {
+  text: string;
+  ready: boolean;
+  onReady: () => void;
+  lang: "en" | "fa";
+}) {
+  // Show every token the moment it arrives. A smoothed typewriter trails behind a
+  // fast stream and makes a complete answer look like it landed in one piece, so
+  // the live text is rendered as-is and the stored row simply replaces it.
+  useEffect(() => {
+    if (ready) onReady();
+  }, [ready, onReady]);
+
+  return <Markdown text={text} lang={lang} />;
+}
+
+/** Overlays live on <body>: inside the shell they would be clamped by its stacking context. */
 function Portal({ children }: { children: React.ReactNode }) {
   return createPortal(children, document.body);
 }
 
-export function Home() {
+export function Home({
+  onOpenNav,
+  onOpenSettings,
+  onOpenBoard,
+  consoleOpen,
+  onToggleConsole,
+}: {
+  onOpenNav: () => void;
+  onOpenSettings: () => void;
+  onOpenBoard: () => void;
+  consoleOpen: boolean;
+  onToggleConsole: () => void;
+}) {
   const state = useStore();
   const t = makeT(state.lang);
   const [draft, setDraft] = useState("");
@@ -106,12 +137,10 @@ export function Home() {
   const [copied, setCopied] = useState<string | null>(null);
   const [elapsed, setElapsed] = useState(0);
   const [pinned, setPinned] = useState(true);
-  const [sheet, setSheet] = useState(false);
-  const [history, setHistory] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
-  const [boardOpen, setBoardOpen] = useState(false);
   const [preview, setPreview] = useState<any | null>(null);
+  const [workspaceOpen, setWorkspaceOpen] = useState(false);
   const [dragging, setDragging] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const recorder = useRef<WavRecorder | null>(null);
@@ -121,6 +150,7 @@ export function Home() {
   const busy = state.isThinking || state.transcribing;
   const stream = state.streaming;
   const isEmpty = state.messages.length === 0 && !stream && !busy;
+
   const lastTrace = useMemo(() => {
     for (let index = state.messages.length - 1; index >= 0; index -= 1) {
       const message = state.messages[index];
@@ -129,25 +159,31 @@ export function Home() {
     }
     return undefined;
   }, [state.messages]);
-  // Show the model that will actually answer: the one that just did, else the head of
-  // the reasoning route. The old label showed the first configured model, which stopped
-  // being the brain the moment routing changed.
-  const model = useMemo(() => {
-    const lead =
-      state.routing?.roles?.reasoning?.[0]?.ref ?? state.routing?.reasoning?.[0];
-    const active =
-      lastTrace?.model ??
-      lead ??
-      state.providerList.find((p: any) => p.kind === "nvidia")?.models?.[0]?.id;
-    return shortModel(active as string);
-  }, [lastTrace, state.routing, state.providerList]);
-  const cursorOn = Boolean(state.cursor?.enabled ?? state.appSettings?.cursor?.enabled);
+
   const lastAssistantId = useMemo(() => {
     for (let index = state.messages.length - 1; index >= 0; index -= 1) {
       if (state.messages[index].role === "assistant") return state.messages[index].id;
     }
-    return null;
+    return undefined;
   }, [state.messages]);
+
+  const modelFull = useMemo(() => {
+    const lead =
+      state.routing?.roles?.reasoning?.[0]?.ref ??
+      state.routing?.reasoning?.[0] ??
+      state.providerList.find((p: any) => p.kind === "nvidia")?.models?.[0]?.id;
+    return String(lastTrace?.model ?? lead ?? "");
+  }, [lastTrace, state.routing, state.providerList]);
+
+  const cursorOn = Boolean(state.cursor?.enabled ?? state.appSettings?.cursor?.enabled);
+  const visionOn = Boolean(state.appSettings?.vision?.allow_cloud_upload);
+  const workspace = String(state.appSettings?.workspace_dir || "").trim();
+  const toolCount = Number(state.health?.tools || 0);
+
+  const activeSession = state.sessions.find((session) => session.id === state.activeSessionId);
+  const headerTitle = activeSession
+    ? activeSession.title || t("home.untitled")
+    : t("home.newConversation");
 
   useEffect(() => {
     recorder.current = new WavRecorder();
@@ -160,6 +196,14 @@ export function Home() {
     const node = logRef.current;
     if (node && pinned) node.scrollTop = node.scrollHeight;
   }, [state.messages.length, stream, busy, pinned]);
+
+  // Grow the composer with its content, up to the CSS max-height.
+  useEffect(() => {
+    const node = inputRef.current;
+    if (!node) return;
+    node.style.height = "auto";
+    node.style.height = `${Math.min(node.scrollHeight, 200)}px`;
+  }, [draft]);
 
   useEffect(() => {
     if (!busy && !stream) {
@@ -179,21 +223,14 @@ export function Home() {
       {
         id: "new",
         label: t("cmd.new"),
-        keys: "⌘N",
+        keys: chord("N"),
         group: t("cmd.group.session"),
         run: () => void actions.newSession(),
       },
       {
-        id: "history",
-        label: t("cmd.history"),
-        keys: "⌘H",
-        group: t("cmd.group.session"),
-        run: () => setHistory(true),
-      },
-      {
         id: "reasoning",
         label: state.showReasoning ? t("cmd.reasoningOff") : t("cmd.reasoningOn"),
-        keys: "⌘R",
+        keys: chord("R"),
         group: t("cmd.group.view"),
         run: () => actions.setShowReasoning(!state.showReasoning),
       },
@@ -206,7 +243,7 @@ export function Home() {
       {
         id: "vision",
         label: t("cmd.vision"),
-        hint: state.appSettings?.vision?.allow_cloud_upload ? "on" : "off",
+        hint: state.appSettings?.vision?.allow_cloud_upload ? t("models.on") : t("models.effortNone"),
         group: t("cmd.group.view"),
         run: () =>
           void actions.patchSettings({
@@ -218,13 +255,13 @@ export function Home() {
         label: t("cmd.board"),
         hint: state.unread > 0 ? `${state.unread}` : undefined,
         group: t("cmd.group.session"),
-        run: () => setBoardOpen(true),
+        run: onOpenBoard,
       },
       {
         id: "settings",
         label: t("home.settings"),
         group: t("cmd.group.view"),
-        run: () => setSheet(true),
+        run: onOpenSettings,
       },
       {
         id: "shortcuts",
@@ -238,7 +275,7 @@ export function Home() {
       base.unshift({
         id: "stop",
         label: t("cmd.stop"),
-        keys: "esc",
+        keys: "Esc",
         group: t("cmd.group.action"),
         run: () => void actions.stopTurn(),
       });
@@ -254,15 +291,18 @@ export function Home() {
         },
       });
     }
-    const sessions = state.sessions.slice(0, 8).map<Command>((session) => ({
-      id: `session-${session.id}`,
-      label: session.title || t("home.untitled"),
-      hint: `${session.message_count}`,
-      group: t("cmd.group.chats"),
-      run: () => void actions.selectSession(session.id),
-    }));
+    const sessions = state.sessions
+      .filter((session) => session.message_count > 0)
+      .slice(0, 8)
+      .map<Command>((session) => ({
+        id: `session-${session.id}`,
+        label: session.title || t("home.untitled"),
+        hint: `${session.message_count}`,
+        group: t("cmd.group.chats"),
+        run: () => void actions.selectSession(session.id),
+      }));
     return [...base, ...sessions];
-  }, [state.showReasoning, state.speakReplies, state.appSettings, state.sessions, state.messages, lastTrace, busy, stream, t]);
+  }, [state.showReasoning, state.speakReplies, state.appSettings, state.sessions, state.messages, lastTrace, busy, stream, t, onOpenBoard, onOpenSettings]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -277,11 +317,6 @@ export function Home() {
         void actions.newSession();
         return;
       }
-      if (meta && event.key.toLowerCase() === "h") {
-        event.preventDefault();
-        setHistory(true);
-        return;
-      }
       if (meta && event.key.toLowerCase() === "r") {
         event.preventDefault();
         actions.setShowReasoning(!state.showReasoning);
@@ -290,11 +325,9 @@ export function Home() {
       if (event.key === "Escape") {
         setPaletteOpen(false);
         setShortcutsOpen(false);
-        setHistory(false);
-        setSheet(false);
-        setBoardOpen(false);
       }
-      if (event.key === "?" && !(event.target instanceof HTMLTextAreaElement)) {
+      const tag = (event.target as HTMLElement | null)?.tagName;
+      if (event.key === "?" && tag !== "TEXTAREA" && tag !== "INPUT") {
         setShortcutsOpen(true);
       }
     };
@@ -353,44 +386,76 @@ export function Home() {
       : state.transcribing
         ? t("simple.transcribing")
         : state.isThinking
-          ? t("simple.thinking")
+          ? state.phase
+            ? phaseLabel(state.phase, t)
+            : t("home.thinking")
           : state.voiceState === "speaking"
             ? t("simple.speaking")
             : "";
 
+  const busyNow = busy || Boolean(stream);
+
   return (
-    <div className="shell">
+    <>
       <header className="shell-bar">
         <div className="shell-id">
-          <span className={`shell-dot ${state.connection}`} />
-          <span className="shell-name">arc</span>
-          <span className="shell-sep">/</span>
-          <span className="shell-model">{model}</span>
-          {cursorOn && (
-            <span className="shell-mode" title={t("home.cursorMode")}>
-              ◎ cursor
+          <button className="icon-btn nav-trigger" onClick={onOpenNav} aria-label={t("home.history")}>
+            <Icon name="menu" size={17} />
+          </button>
+          <span className={`shell-dot ${state.connection}`} title={t(`conn.${state.connection}`)} />
+          <span className="shell-title">{headerTitle}</span>
+          <button
+            className="shell-workspace"
+            onClick={() => setWorkspaceOpen(true)}
+            title={workspace || "D:\\arc"}
+            aria-label={t("ws.title")}
+          >
+            <Icon name="folder" size={13} />
+            <span className="shell-workspace-path">{workspace || "D:\\arc"}</span>
+            <Icon name="chevron" size={11} />
+          </button>
+          {modelFull && (
+            <span className="shell-model-chip" title={modelFull}>
+              <span className="model-dot" aria-hidden="true" />
+              {shortModel(modelFull)}
+            </span>
+          )}
+          {state.health?.engine === "rust" && (
+            <span className="shell-engine" title={t("home.engineRust")}>
+              <Icon name="zap" size={11} />
+              Rust
             </span>
           )}
         </div>
         <div className="shell-actions">
-          <button className="kbd" onClick={() => setPaletteOpen(true)} title={t("cmd.palette")}>
-            ⌘K
-          </button>
+          <span className={`shell-state ${busyNow ? "busy" : "idle"}`} role="status">
+            <i aria-hidden="true" />
+            {busyNow ? status || t("home.working") : t("home.ready")}
+          </span>
           <button
-            className={`shell-icon ${state.unread > 0 ? "alert" : ""}`}
-            onClick={() => setBoardOpen(true)}
-            title={t("board.title")}
+            className={`icon-btn console-toggle-btn ${consoleOpen ? "on" : ""} ${busy ? "live" : ""}`}
+            onClick={onToggleConsole}
+            title={consoleOpen ? t("console.close") : t("console.open")}
+            aria-label={consoleOpen ? t("console.close") : t("console.open")}
+            aria-pressed={consoleOpen}
           >
-            {state.unread > 0 ? `🔔${state.unread > 9 ? "9+" : state.unread}` : "🔔"}
+            <Icon name="activity" size={16} />
+            {busy && <i className="live-dot" aria-hidden="true" />}
           </button>
-          <button className="shell-icon" onClick={() => setHistory(true)} title={t("home.history")}>
-            ◷
+          <button className="kbd" onClick={() => setPaletteOpen(true)} title={t("cmd.palette")}>
+            {chord("K")}
           </button>
-          <button className="shell-icon" onClick={() => setSheet(true)} title={t("home.settings")}>
-            ⚙
+          <button className="icon-btn" onClick={onOpenSettings} title={t("home.settings")} aria-label={t("home.settings")}>
+            <Icon name="settings" size={16} />
           </button>
         </div>
       </header>
+
+      {busyNow && (
+        <div className="shell-progress" aria-hidden="true">
+          <i />
+        </div>
+      )}
 
       {state.connection !== "open" && (
         <div className={`offline ${state.connection}`}>
@@ -423,23 +488,80 @@ export function Home() {
         }}
       >
         {isEmpty ? (
-          <div className="welcome">
-            <div className="welcome-mark" aria-hidden="true">arc</div>
+          <div
+            className="welcome"
+            onMouseMove={(event) => {
+              const node = event.currentTarget;
+              const rect = node.getBoundingClientRect();
+              node.style.setProperty("--mx", `${event.clientX - rect.left}px`);
+              node.style.setProperty("--my", `${event.clientY - rect.top}px`);
+            }}
+          >
+            <div className="welcome-orb" aria-hidden="true">
+              <span className="welcome-orb-core">A</span>
+              <i className="welcome-ring r1" />
+              <i className="welcome-ring r2" />
+            </div>
+            <div className="welcome-kicker">
+              <Icon name="sparkles" size={13} />
+              <span>A.R.C · {t("home.agent")}</span>
+            </div>
             <h1 className="welcome-title">
               {greeting(state.lang)}
               <span className="welcome-cursor" />
             </h1>
             <p className="welcome-sub">{t("home.ask")}</p>
+            <RotatingLine lang={state.lang} />
             <div className="welcome-grid">
-              {SUGGESTIONS[state.lang].map((item) => (
-                <button key={item.title} className="sug" onClick={() => send(item.prompt)}>
-                  <span className="sug-title">{item.title}</span>
-                  <span className="sug-prompt">{item.prompt}</span>
+              {SUGGESTIONS.map((item) => (
+                <button key={item.titleKey} className="sug" onClick={() => send(t(item.promptKey))}>
+                  <span className="sug-icon" aria-hidden="true">
+                    <Icon name={item.icon} size={18} />
+                  </span>
+                  <span className="sug-body">
+                    <span className="sug-title">{t(item.titleKey)}</span>
+                    <span className="sug-prompt">{t(item.promptKey)}</span>
+                  </span>
+                  <span className="sug-arrow" aria-hidden="true">
+                    <Icon name="arrow" size={14} />
+                  </span>
                 </button>
               ))}
             </div>
+            <div className="welcome-chips">
+              {state.health?.engine === "rust" && (
+                <span className="welcome-chip engine on">
+                  <Icon name="zap" size={12} />
+                  {t("home.engineRust")}
+                </span>
+              )}
+              {toolCount > 0 && (
+                <span className="welcome-chip">
+                  <Icon name="tools" size={12} />
+                  {t("home.toolsReady").replace("{n}", String(toolCount))}
+                </span>
+              )}
+              <span className={`welcome-chip ${visionOn ? "on" : ""}`}>
+                <Icon name="eye" size={12} />
+                {visionOn ? t("home.visionOn") : t("home.visionOff")}
+              </span>
+              <button
+                className="welcome-chip clickable"
+                title={t("ws.title")}
+                onClick={() => setWorkspaceOpen(true)}
+              >
+                <Icon name="folder" size={12} />
+                {workspace || "D:\\arc"}
+                <Icon name="chevron" size={11} />
+              </button>
+            </div>
             <div className="welcome-hint">
-              <kbd>⌘K</kbd> {t("cmd.palette")} · <kbd>?</kbd> {t("cmd.shortcuts")}
+              <span>
+                <kbd>{chord("K")}</kbd> {t("cmd.palette")}
+              </span>
+              <span>
+                <kbd>?</kbd> {t("cmd.shortcuts")}
+              </span>
             </div>
           </div>
         ) : (
@@ -450,8 +572,21 @@ export function Home() {
               const trace = message.meta?.trace as Trace | undefined;
               return (
                 <article key={message.id} className={`msg ${mine ? "msg-you" : "msg-arc"}`}>
-                  <div className="msg-role">{mine ? "you" : "arc"}</div>
+                  {!mine && (
+                    <div className="msg-avatar" aria-hidden="true">
+                      A
+                    </div>
+                  )}
                   <div className="msg-body">
+                    {!mine && (
+                      <div className="msg-head">
+                        <span className="msg-name">A.R.C</span>
+                        {trace?.model && <span className="msg-model">{shortModel(trace.model)}</span>}
+                        {trace?.duration_s ? (
+                          <span className="msg-meta">{trace.duration_s.toFixed(1)}s</span>
+                        ) : null}
+                      </div>
+                    )}
                     {!mine && trace && (
                       <TraceView
                         trace={trace}
@@ -461,13 +596,38 @@ export function Home() {
                         onArtifact={setPreview}
                       />
                     )}
-                    {mine ? (
-                      <div className="msg-text">{message.content}</div>
-                    ) : (
-                      <div className="msg-text">
-                        <Markdown text={message.content} />
-                      </div>
-                    )}
+                    <div className="msg-text">
+                      {mine ? message.content : <Markdown text={message.content} lang={state.lang} />}
+                    </div>
+                    {!mine &&
+                      trace &&
+                      (trace.artifacts ?? []).some(
+                        (item) => item.kind === "image" || item.kind === "screenshot",
+                      ) && (
+                        <div className="msg-images">
+                          {(trace.artifacts ?? [])
+                            .filter((item) => item.kind === "image" || item.kind === "screenshot")
+                            .map((artifact, index) => (
+                              <button
+                                key={`${artifact.id ?? artifact.path}-${index}`}
+                                className="msg-image"
+                                onClick={() => setPreview(artifact)}
+                                title={artifact.label || artifact.path}
+                              >
+                                {artifact.id ? (
+                                  <img
+                                    src={api.artifactUrl(artifact.id, true)}
+                                    alt={artifact.label || "image"}
+                                    loading="lazy"
+                                  />
+                                ) : (
+                                  <span className="msg-image-missing">{artifact.label}</span>
+                                )}
+                                {artifact.label && <span className="msg-image-cap">{artifact.label}</span>}
+                              </button>
+                            ))}
+                        </div>
+                      )}
                     {!mine && message.content && (
                       <button
                         className="msg-copy"
@@ -477,6 +637,7 @@ export function Home() {
                           window.setTimeout(() => setCopied(null), 1400);
                         }}
                       >
+                        <Icon name="copy" size={12} />
                         {copied === message.id ? t("home.copied") : t("home.copy")}
                       </button>
                     )}
@@ -485,43 +646,45 @@ export function Home() {
               );
             })}
 
-            {stream && (
-              <article className="msg msg-arc">
-                <div className="msg-role">arc</div>
-                <div className="msg-body">
-                  <TraceView trace={state.liveTrace} live showReasoning={state.showReasoning} lang={state.lang} />
-                  <div className="msg-text streaming">
-                    <StreamingAnswer
-                      text={stream}
-                      ready={Boolean(state.pendingFinal)}
-                      onReady={() => void actions.commitFinal()}
-                    />
-                    <span className="caret" aria-hidden="true" />
-                  </div>
+            {(busy || stream) && (
+              <article className="msg msg-arc msg-live">
+                <div className="msg-avatar" aria-hidden="true">
+                  A
                 </div>
-              </article>
-            )}
-
-            {busy && !stream && (
-              <article className="msg msg-arc">
-                <div className="msg-role">arc</div>
                 <div className="msg-body">
+                  <div className="msg-head">
+                    <span className="msg-name">A.R.C</span>
+                    {stream ? (
+                      <span className="msg-model live">
+                        <i aria-hidden="true" />
+                        {t("home.streaming")}
+                      </span>
+                    ) : null}
+                  </div>
                   {state.isThinking ? (
                     <Thinking
-                      phase={state.phase}
-                      phases={state.liveTrace.phases ?? []}
-                      steps={state.liveTrace.steps ?? []}
-                      plan={state.liveTrace.plan}
                       elapsed={elapsed}
                       lang={state.lang}
+                      trace={state.liveTrace}
+                      onArtifact={setPreview}
                     />
-                  ) : (
+                  ) : !stream ? (
                     <div className="msg-working">
                       <span className="pulse-dot" />
-                      <span>{status || t("simple.thinking")}</span>
+                      <span>{status || t("home.thinking")}</span>
                     </div>
-                  )}
-                  <TraceView trace={state.liveTrace} live showReasoning={state.showReasoning} lang={state.lang} />
+                  ) : null}
+                  {stream ? (
+                    <div className="msg-text streaming">
+                      <StreamingAnswer
+                        text={stream}
+                        ready={Boolean(state.pendingFinal)}
+                        onReady={() => void actions.commitFinal()}
+                        lang={state.lang}
+                      />
+                      <span className="caret" aria-hidden="true" />
+                    </div>
+                  ) : null}
                 </div>
               </article>
             )}
@@ -533,16 +696,25 @@ export function Home() {
         <div className="shell-consent">
           {state.approvals.map((approval) => (
             <div key={approval.id} className="consent">
+              <span className="consent-icon" aria-hidden="true">
+                <Icon name="shield" size={18} />
+              </span>
               <div className="consent-text">
                 <strong>{t("home.needsPermission")}</strong>
                 <span>{approval.summary}</span>
                 {approval.preview && <DiffView diff={approval.preview} />}
               </div>
               <div className="consent-actions">
-                <button className="ghost-btn" onClick={() => void actions.decideApproval(approval.id, false, "declined")}>
+                <button
+                  className="ghost-btn"
+                  onClick={() => void actions.decideApproval(approval.id, false, "declined")}
+                >
                   {t("action.deny")}
                 </button>
-                <button className="solid-btn" onClick={() => void actions.decideApproval(approval.id, true, "approved")}>
+                <button
+                  className="solid-btn"
+                  onClick={() => void actions.decideApproval(approval.id, true, "approved")}
+                >
                   {t("action.approve")}
                 </button>
               </div>
@@ -552,128 +724,143 @@ export function Home() {
       )}
 
       <div className="shell-composer">
-        {micError && <div className="shell-error">{micError}</div>}
-        {state.attachments.length > 0 && (
-          <div className="attach-row">
-            {state.attachments.map((attachment: any) => (
-              <span key={attachment.id} className="attach-chip" title={attachment.path}>
-                {attachment.is_image ? "🖼" : "📄"} {attachment.name}
-                <button onClick={() => actions.removeAttachment(attachment.id)} aria-label="remove">
-                  ✕
-                </button>
-              </span>
-            ))}
-          </div>
-        )}
-        <input
-          ref={fileRef}
-          type="file"
-          multiple
-          hidden
-          onChange={(event) => {
-            if (event.target.files?.length) void actions.attachFiles(event.target.files);
-            event.target.value = "";
-          }}
-        />
-        <div className={`input-shell ${recording ? "listening" : ""}`}>
-          <button
-            className={`input-cursor ${cursorOn ? "on" : ""}`}
-            onClick={() => void actions.toggleCursorMode(!cursorOn)}
-            title={t("cursor.toggle")}
-            aria-pressed={cursorOn}
-            disabled={state.busy["cursor"]}
-          >
-            {state.busy["cursor"] ? (
-              <span className="spinner" />
-            ) : (
-              <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M5 3l14 8-6 1.6L9.6 20 5 3z" fill="currentColor" />
-              </svg>
-            )}
-          </button>
-          <button
-            className="input-attach"
-            onClick={() => fileRef.current?.click()}
-            title={t("attach.add")}
-            disabled={state.busy["upload"]}
-          >
-            {state.busy["upload"] ? <span className="spinner" /> : "📎"}
-          </button>
-          <button
-            className={`input-mic ${recording ? "recording" : ""}`}
-            onClick={() => void toggleMic()}
-            disabled={state.transcribing || requesting}
-            aria-label={recording ? t("simple.stop") : t("simple.mic")}
-          >
-            {requesting ? <span className="spinner" /> : recording ? <span className="mic-square" /> : "🎙"}
-          </button>
-          <textarea
-            ref={inputRef}
-            rows={1}
-            value={draft}
-            placeholder={t("home.placeholder")}
-            onChange={(event) => setDraft(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.shiftKey) {
-                event.preventDefault();
-                send();
-              }
-            }}
-          />
-          {recording ? (
-            <div className="input-levels" aria-hidden="true">
-              {[0, 1, 2, 3, 4].map((index) => (
-                <i key={index} style={{ transform: `scaleY(${0.2 + Math.min(1, level * (1 + index * 0.3))})` }} />
+        <div className="composer-inner">
+          {micError && <div className="shell-error">{micError}</div>}
+          {state.attachments.length > 0 && (
+            <div className="attach-row">
+              {state.attachments.map((attachment: any) => (
+                <span key={attachment.id} className="attach-chip" title={attachment.path}>
+                  <Icon name={attachment.is_image ? "image" : "file"} size={13} />
+                  <span className="attach-name">{attachment.name}</span>
+                  <button
+                    onClick={() => actions.removeAttachment(attachment.id)}
+                    aria-label={t("attach.remove")}
+                    title={t("attach.remove")}
+                  >
+                    <Icon name="close" size={11} />
+                  </button>
+                </span>
               ))}
             </div>
-          ) : (
-            <button className="input-send" onClick={() => send()} disabled={!draft.trim() || busy} aria-label={t("action.send")}>
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                <path d="M4 12l16-8-6 8 6 8-16-8z" fill="currentColor" />
-              </svg>
-            </button>
           )}
-        </div>
-
-        <div className="statusline">
-          <span className="status-item">{model}</span>
-          <span className="status-sep">·</span>
-          <span className="status-item">
-            {lastTrace?.usage?.out ? `${lastTrace.usage.out} out` : "0 out"}
-          </span>
-          {lastTrace?.duration_s ? (
-            <>
-              <span className="status-sep">·</span>
-              <span className="status-item">{lastTrace.duration_s.toFixed(0)}s</span>
-            </>
-          ) : null}
-          <span className="status-fill" />
-          {(busy || stream) && (
-            <>
-              <span className="status-live">{state.phase ?? "working"}…</span>
-              <span className="status-item">{elapsed}s</span>
-              <button className="status-stop" onClick={() => void actions.stopTurn()}>
-                esc
-              </button>
-            </>
-          )}
-          {!busy && !stream && (
-            <button className="status-stop" onClick={() => setShortcutsOpen(true)}>
-              ?
-            </button>
+          <input
+            ref={fileRef}
+            type="file"
+            multiple
+            hidden
+            onChange={(event) => {
+              if (event.target.files?.length) void actions.attachFiles(event.target.files);
+              event.target.value = "";
+            }}
+          />
+          <div className={`input-shell ${recording ? "listening" : ""}`}>
+            <textarea
+              ref={inputRef}
+              rows={1}
+              value={draft}
+              placeholder={t("home.placeholder")}
+              onChange={(event) => setDraft(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && !event.shiftKey) {
+                  event.preventDefault();
+                  send();
+                }
+              }}
+            />
+            {recording && (
+              <div className="input-levels" aria-hidden="true">
+                {[0, 1, 2, 3, 4].map((index) => (
+                  <i key={index} style={{ transform: `scaleY(${0.2 + Math.min(1, level * (1 + index * 0.3))})` }} />
+                ))}
+              </div>
+            )}
+            <div className="composer-bar">
+              <div className="composer-tools">
+                <button
+                  className="composer-tool"
+                  onClick={() => fileRef.current?.click()}
+                  title={t("attach.add")}
+                  aria-label={t("attach.add")}
+                  disabled={state.busy["upload"]}
+                >
+                  {state.busy["upload"] ? <span className="spinner" /> : <Icon name="paperclip" size={17} />}
+                </button>
+                <button
+                  className={`composer-tool mic ${recording ? "recording" : ""}`}
+                  onClick={() => void toggleMic()}
+                  disabled={state.transcribing || requesting}
+                  title={recording ? t("simple.stop") : t("simple.mic")}
+                  aria-label={recording ? t("simple.stop") : t("simple.mic")}
+                >
+                  {requesting ? <span className="spinner" /> : recording ? <span className="mic-square" /> : <Icon name="mic" size={17} />}
+                </button>
+                <button
+                  className={`composer-tool cursor ${cursorOn ? "on" : ""}`}
+                  onClick={() => void actions.toggleCursorMode(!cursorOn)}
+                  title={t("cursor.toggle")}
+                  aria-label={t("cursor.toggle")}
+                  aria-pressed={cursorOn}
+                  disabled={state.busy["cursor"]}
+                >
+                  {state.busy["cursor"] ? (
+                    <span className="spinner" />
+                  ) : (
+                    <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M5 3l14 8-6 1.6L9.6 20 5 3z" fill="currentColor" />
+                    </svg>
+                  )}
+                </button>
+              </div>
+              <div className="composer-end">
+                <span className="composer-hint">{t("home.hintSend")}</span>
+                {modelFull && (
+                  <span className="composer-model" title={modelFull}>
+                    <span className="model-dot" aria-hidden="true" />
+                    {shortModel(modelFull)}
+                  </span>
+                )}
+                {busy || stream ? (
+                  <button
+                    className="input-stop"
+                    onClick={() => void actions.stopTurn()}
+                    title={t("home.stop")}
+                    aria-label={t("home.stop")}
+                  >
+                    <span />
+                  </button>
+                ) : (
+                  <button
+                    className="input-send"
+                    onClick={() => send()}
+                    disabled={!draft.trim()}
+                    title={t("action.send")}
+                    aria-label={t("action.send")}
+                  >
+                    <Icon name="arrowUp" size={17} />
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+          {busyNow && (
+            <div className="composer-status" role="status" aria-live="polite">
+              <span className="pulse-dot" />
+              <span className="composer-status-text">{status || t("home.working")}</span>
+              {elapsed > 0 && <span className="composer-status-time">{elapsed}s</span>}
+            </div>
           )}
         </div>
       </div>
-
-      <Portal>
-        <Board open={boardOpen} onClose={() => setBoardOpen(false)} />
-      </Portal>
 
       {preview && (
         <Portal>
           <ArtifactPreview artifact={preview} onClose={() => setPreview(null)} />
         </Portal>
       )}
+
+      <Portal>
+        <WorkspacePicker open={workspaceOpen} onClose={() => setWorkspaceOpen(false)} />
+      </Portal>
 
       <Portal>
         <Palette
@@ -686,131 +873,16 @@ export function Home() {
           open={shortcutsOpen}
           onClose={() => setShortcutsOpen(false)}
           rows={[
-            ["⌘K", t("cmd.palette")],
-            ["⌘N", t("cmd.new")],
-            ["⌘H", t("cmd.history")],
-            ["⌘R", t("cmd.reasoningToggle")],
-            ["esc", t("cmd.stop")],
+            [chord("K"), t("cmd.palette")],
+            [chord("N"), t("cmd.new")],
+            [chord("R"), t("cmd.reasoningToggle")],
+            ["Esc", t("cmd.stop")],
             ["?", t("cmd.shortcuts")],
-            ["enter", t("cmd.send")],
-            ["shift+enter", t("cmd.newline")],
+            ["Enter", t("cmd.send")],
+            ["Shift+Enter", t("cmd.newline")],
           ]}
         />
       </Portal>
-
-      {history && (
-        <Portal>
-          <div className="drawer-backdrop" onClick={() => setHistory(false)}>
-          <aside className="drawer" onClick={(event) => event.stopPropagation()} role="dialog">
-            <div className="drawer-head">
-              <span>{t("home.history")}</span>
-              <button className="drawer-new" onClick={() => { void actions.newSession(); setHistory(false); }}>
-                ＋ {t("home.newChat")}
-              </button>
-            </div>
-            <div className="drawer-list">
-              {state.sessions.length === 0 && <div className="drawer-empty">{t("home.noChats")}</div>}
-              {state.sessions.map((session) => (
-                <div key={session.id} className={`drawer-item ${state.activeSessionId === session.id ? "active" : ""}`}>
-                  <button
-                    className="drawer-main"
-                    onClick={() => { void actions.selectSession(session.id); setHistory(false); }}
-                  >
-                    <span className="drawer-title">{session.title || t("home.untitled")}</span>
-                    <span className="drawer-sub">
-                      {session.message_count} · {new Date(session.updated_at * 1000).toLocaleDateString()}
-                    </span>
-                  </button>
-                  <button
-                    className="drawer-more"
-                    title={t("home.rename")}
-                    onClick={() => {
-                      const title = window.prompt(t("home.rename"), session.title || "");
-                      if (title && title.trim()) void actions.renameSession(session.id, title.trim());
-                    }}
-                  >
-                    ✎
-                  </button>
-                  <button
-                    className="drawer-more"
-                    title={t("action.delete")}
-                    onClick={() => { if (window.confirm(t("home.deleteConfirm"))) void actions.removeSession(session.id); }}
-                  >
-                    🗑
-                  </button>
-                </div>
-              ))}
-            </div>
-          </aside>
-        </div>
-        </Portal>
-      )}
-
-      {sheet && (
-        <Portal>
-          <div className="sheet-backdrop" onClick={() => setSheet(false)}>
-          <div className="sheet" onClick={(event) => event.stopPropagation()} role="dialog" aria-modal="true">
-            <div className="sheet-grip" />
-            <h2 className="sheet-title">{t("home.settings")}</h2>
-
-            <div className="sheet-row">
-              <span>{t("home.language")}</span>
-              <div className="seg">
-                <button className={state.lang === "fa" ? "active" : ""} onClick={() => actions.setLang("fa")}>فارسی</button>
-                <button className={state.lang === "en" ? "active" : ""} onClick={() => actions.setLang("en")}>English</button>
-              </div>
-            </div>
-            <div className="sheet-row">
-              <span>{t("home.spokenReplies")}</span>
-              <button
-                className={`switch ${state.speakReplies ? "on" : ""}`}
-                onClick={() => actions.setSpeakReplies(!state.speakReplies)}
-                aria-pressed={state.speakReplies}
-              ><i /></button>
-            </div>
-            <div className="sheet-row">
-              <span>{t("home.showReasoning")}</span>
-              <button
-                className={`switch ${state.showReasoning ? "on" : ""}`}
-                onClick={() => actions.setShowReasoning(!state.showReasoning)}
-                aria-pressed={state.showReasoning}
-              ><i /></button>
-            </div>
-            <div className="sheet-row">
-              <span>{t("home.vision")}</span>
-              <button
-                className={`switch ${state.appSettings?.vision?.allow_cloud_upload ? "on" : ""}`}
-                onClick={() =>
-                  void actions.patchSettings({ vision_allow_cloud_upload: !state.appSettings?.vision?.allow_cloud_upload })
-                }
-              ><i /></button>
-            </div>
-            <p className="sheet-note">{t("home.visionNote")}</p>
-            <div className="sheet-row">
-              <span>{t("home.cursorMode")}</span>
-              <button
-                className={`switch ${cursorOn ? "on" : ""}`}
-                onClick={() => void actions.toggleCursorMode(!cursorOn)}
-                aria-pressed={cursorOn}
-              ><i /></button>
-            </div>
-            <p className="sheet-note">{t("home.cursorNote")}</p>
-            <div className="sheet-row">
-              <span>{t("home.voiceInput")}</span>
-              <span className="sheet-value">{state.voiceDevices?.stt?.local ? t("home.ready") : t("home.unavailable")}</span>
-            </div>
-            <div className="sheet-row">
-              <span>{t("home.model")}</span>
-              <span className="sheet-value mono">{model}</span>
-            </div>
-            <button className="sheet-action" onClick={() => { void actions.newSession(); setSheet(false); }}>
-              {t("home.newConversation")}
-            </button>
-            <p className="sheet-note">{t("home.privacyNote")}</p>
-          </div>
-          </div>
-        </Portal>
-      )}
-    </div>
+    </>
   );
 }

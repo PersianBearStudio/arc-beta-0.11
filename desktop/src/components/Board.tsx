@@ -67,7 +67,7 @@ export function Board({ open, onClose }: { open: boolean; onClose: () => void })
                   </div>
                   <div className="board-sub">
                     {schedule.run_count > 0
-                      ? `${t("board.last")}: ${schedule.last_status ?? "?"} · ${relativeTime(schedule.last_run_at)}`
+                      ? `${t("board.last")}: ${schedule.last_status ?? "?"} · ${relativeTime(schedule.last_run_at, state.lang)}`
                       : t("board.neverRun")}
                     {schedule.next_run_at
                       ? ` · ${t("board.next")}: ${new Date(schedule.next_run_at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
@@ -120,7 +120,7 @@ export function Board({ open, onClose }: { open: boolean; onClose: () => void })
                     {notification.title}
                   </div>
                   {notification.body && <div className="board-body">{notification.body}</div>}
-                  <div className="board-sub">{relativeTime(notification.created_at)}</div>
+                  <div className="board-sub">{relativeTime(notification.created_at, state.lang)}</div>
                 </div>
                 <div className="board-actions">
                   {notification.session_id && (

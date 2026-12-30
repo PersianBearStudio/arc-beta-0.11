@@ -26,7 +26,7 @@ dependencies = [
 [project.optional-dependencies]
 vision = ["mss>=10.0", "Pillow>=11.0", "uiautomation>=2.0.20", "comtypes>=1.4.10"]
 audio = ["sounddevice>=0.5.1", "numpy>=2.1", "pyttsx3>=2.98"]
-browser = ["playwright>=1.48"]
+browser = ["playwright>=1.48", "steel-sdk==0.25.0"]
 desktop = ["pyperclip>=1.9"]
 all = [
     "mss>=10.0", "Pillow>=11.0", "uiautomation>=2.0.20", "comtypes>=1.4.10",

@@ -68,6 +68,13 @@ async def _run_process(
     """Run a process and return ``(returncode, stdout, stderr, timed_out)``."""
     process_env = dict(os.environ)
     process_env["PYTHONIOENCODING"] = "utf-8"
+    # Make `python`/`pip` inside the shell resolve to the interpreter running A.R.C,
+    # so a package the agent installs is the one the server can actually import.
+    scripts_dir = str(Path(sys.executable).resolve().parent)
+    path_key = next((key for key in process_env if key.lower() == "path"), "PATH")
+    parts = [part for part in (process_env.get(path_key) or "").split(os.pathsep) if part]
+    if scripts_dir not in parts:
+        process_env[path_key] = os.pathsep.join([scripts_dir, *parts])
     if env:
         process_env.update(env)
     try:

@@ -1,12 +1,15 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import type { Trace } from "../lib/types";
-import { makeT } from "../lib/i18n";
+import { api } from "../lib/api";
+import { makeT, type T } from "../lib/i18n";
+import { buildTimeline, toolIcon } from "../lib/timeline";
+import { Icon } from "./ui";
 
 /** Render a step's real arguments as a single, copy-pasteable line.
  *
- * "مو به مو": the point is to show the *actual* call, not a paraphrase. A shell
- * command becomes `$ <command>`; anything else becomes `key=value` pairs. Long
- * values are clipped so one huge edit cannot push the rest of the log off screen.
+ * The point is to show the *actual* call, not a paraphrase. A shell command
+ * becomes `$ <command>`; anything else becomes `key=value` pairs. Long values
+ * are clipped so one huge edit cannot push the rest of the log off screen.
  */
 function renderArgs(args?: Record<string, any>): string {
   if (!args || Object.keys(args).length === 0) return "";
@@ -24,7 +27,13 @@ function renderArgs(args?: Record<string, any>): string {
     .join("   ");
 }
 
-/** Collapsible "what the agent did" block shown under an answer. */
+function phaseLabelT(phase: string, t: T): string {
+  const key = `phase.${phase}`;
+  const label = t(key);
+  return label === key ? phase : label;
+}
+
+/** Collapsible "what the agent did" block shown above an answer. */
 export function TraceView({
   trace,
   live = false,
@@ -49,56 +58,199 @@ export function TraceView({
   const reasoning = (trace.reasoning ?? []).filter((item) => item.text?.trim());
   const verdict = trace.verdict?.kind;
   const satisfied = verdict === "satisfied";
+  const planTasks = (trace.plan?.tasks ?? []) as Array<Record<string, any>>;
   const hasContent =
     steps.length > 0 || phases.length > 0 || Boolean(trace.plan) || reasoning.length > 0;
   if (!hasContent && !live) return null;
 
+  const verdictKey = verdict ? `verdict.${verdict}` : "";
+  const verdictText = verdictKey ? t(verdictKey) : "";
   const statusLabel = live
     ? t("trace.working")
-    : satisfied
-      ? t("trace.done")
-      : verdict
+    : verdict
+      ? verdictText === verdictKey
         ? verdict
-        : t("trace.answered");
+        : verdictText
+      : t("trace.answered");
+
+  const planDone = planTasks.filter((task) => {
+    const match = steps.find((step) => step.title === task.title);
+    return match?.status === "done";
+  }).length;
+  const planPct = planTasks.length ? Math.round((planDone / planTasks.length) * 100) : 0;
+
+  const timeline = buildTimeline(reasoning, steps);
+  const visible = showReasoning ? timeline : timeline.filter((item) => item.kind === "step");
+  const firstStepIndex = visible.findIndex((item) => item.kind === "step");
+
+  const planCard =
+    trace.plan?.rationale || planTasks.length > 0 ? (
+      <div className="trace-plan-card">
+        {trace.plan?.rationale && <p className="trace-plan-rationale">{trace.plan.rationale}</p>}
+        {trace.plan?.success_criteria && (
+          <div className="trace-plan-criteria">
+            <Icon name="checkCircle" size={13} />
+            <span>{trace.plan.success_criteria}</span>
+          </div>
+        )}
+        {planTasks.length > 0 && (
+          <>
+            <div className="trace-plan-progress" aria-hidden="true">
+              <i style={{ width: `${planPct}%` }} />
+            </div>
+            <ol className="trace-plan-tasks">
+              {planTasks.map((task: any, index: number) => {
+                const match = steps.find((step) => step.title === task.title);
+                const status = match?.status ?? "pending";
+                return (
+                  <li key={index} className={`trace-plan-task ${status}`}>
+                    <span className="trace-plan-glyph" aria-hidden="true">
+                      {status === "done" ? (
+                        <Icon name="check" size={12} />
+                      ) : status === "failed" ? (
+                        <Icon name="close" size={12} />
+                      ) : status === "running" ? (
+                        <span className="think-step-spin" />
+                      ) : (
+                        <Icon name={toolIcon(task.tool)} size={12} />
+                      )}
+                    </span>
+                    <span className="trace-plan-title">{task.title || task.tool || "…"}</span>
+                    {task.tool && <code>{task.tool}</code>}
+                  </li>
+                );
+              })}
+            </ol>
+          </>
+        )}
+      </div>
+    ) : null;
 
   return (
     <details
-      className="trace"
+      className={`trace ${live ? "live" : ""}`}
       open={live || open}
       onToggle={(event) => setOpen((event.currentTarget as HTMLDetailsElement).open)}
     >
       <summary className="trace-head">
-        <span className={`trace-dot ${live ? "live" : satisfied ? "ok" : verdict ? "bad" : ""}`} />
+        <span
+          className={`trace-orb ${live ? "live" : satisfied ? "ok" : verdict ? "bad" : ""}`}
+          aria-hidden="true"
+        >
+          <i />
+        </span>
         <span className="trace-status">{statusLabel}</span>
-        {steps.length > 0 && <span className="trace-meta">{steps.length} {t("trace.steps")}</span>}
-        {trace.duration_s ? <span className="trace-meta">{trace.duration_s.toFixed(1)}s</span> : null}
-        {trace.usage?.out ? (
-          <span className="trace-meta">{trace.usage.out} {t("trace.tokens")}</span>
-        ) : null}
+        {steps.length > 0 && (
+          <span className="trace-dots" aria-hidden="true">
+            {steps.slice(0, 8).map((step, index) => (
+              <i key={step.id ?? `${index}`} className={`trace-dot ${step.status}`} />
+            ))}
+            {steps.length > 8 && <em>+{steps.length - 8}</em>}
+          </span>
+        )}
+        <span className="trace-stats">
+          {steps.length > 0 && (
+            <span className="trace-stat">
+              <Icon name="layers" size={12} />
+              {steps.length} {t("trace.steps")}
+            </span>
+          )}
+          {trace.duration_s ? (
+            <span className="trace-stat">
+              <Icon name="clock" size={12} />
+              {trace.duration_s.toFixed(1)}s
+            </span>
+          ) : null}
+          {trace.usage?.out ? (
+            <span className="trace-stat">
+              <Icon name="zap" size={12} />
+              {trace.usage.out} {t("trace.tokens")}
+            </span>
+          ) : null}
+        </span>
         <span className="trace-caret" aria-hidden="true">
-          ▾
+          <Icon name="chevron" size={14} />
         </span>
       </summary>
 
       <div className="trace-body">
-        {showReasoning && reasoning.length > 0 && (
-          <div className="trace-block">
-            <div className="trace-label">{t("trace.reasoning")}</div>
-            {reasoning.map((item, index) => (
-              <div key={index} className="trace-reasoning">
-                {item.text}
-              </div>
-            ))}
-          </div>
-        )}
-
-        {trace.plan?.rationale && (
-          <div className="trace-block">
-            <div className="trace-label">{t("trace.plan")}</div>
-            <div className="trace-text">{trace.plan.rationale}</div>
-            {trace.plan.success_criteria && (
-              <div className="trace-text dim">✓ {trace.plan.success_criteria}</div>
-            )}
+        {visible.length > 0 && (
+          <div className="trace-flow">
+            {visible.map((item, position) => {
+              if (item.kind === "thought") {
+                return (
+                  <div key={item.key} className="trace-thought">
+                    <span className="trace-reasoning-phase">{phaseLabelT(item.entry.phase, t)}</span>
+                    <p>{item.entry.text}</p>
+                  </div>
+                );
+              }
+              const step = item.step;
+              return (
+                <Fragment key={item.key}>
+                  {position === firstStepIndex && planCard}
+                  <div className="trace-step" data-status={step.status}>
+                    <span className="trace-step-node" aria-hidden="true">
+                      {step.status === "done" ? (
+                        <Icon name="check" size={12} />
+                      ) : step.status === "failed" ? (
+                        <Icon name="close" size={12} />
+                      ) : step.status === "running" ? (
+                        <span className="think-step-spin" />
+                      ) : (
+                        <Icon name={toolIcon(step.tool)} size={12} />
+                      )}
+                    </span>
+                    <div className="trace-step-main">
+                      <div className="trace-step-title">
+                        <span>{step.title}</span>
+                        {step.tool && <code>{step.tool}</code>}
+                        {step.status === "running" && <span className="trace-meta">{t("trace.running")}</span>}
+                        {step.duration_ms ? (
+                          <span className="trace-meta">{Math.round(step.duration_ms)}ms</span>
+                        ) : null}
+                        {step.attempts && step.attempts > 1 ? (
+                          <span className="trace-meta">{step.attempts}×</span>
+                        ) : null}
+                      </div>
+                      {step.description && step.description !== step.title && (
+                        <div className="trace-step-desc">{step.description}</div>
+                      )}
+                      {renderArgs(step.args) && (
+                        <div className="trace-step-args">{renderArgs(step.args)}</div>
+                      )}
+                      {step.error && <div className="trace-step-error">{step.error}</div>}
+                      {!step.error && step.result && (
+                        <div className="trace-step-result">{step.result}</div>
+                      )}
+                      {(step.artifacts ?? []).length > 0 && (
+                        <div className="trace-step-artifacts">
+                          {(step.artifacts ?? []).map((artifact, index) => (
+                            <button
+                              key={`${artifact.id ?? artifact.path}-${index}`}
+                              className="trace-artifact-thumb"
+                              title={artifact.label || artifact.path}
+                              onClick={() => onArtifact?.(artifact)}
+                            >
+                              {artifact.id ? (
+                                <img
+                                  src={api.artifactUrl(artifact.id, true)}
+                                  alt={artifact.label || "image"}
+                                  loading="lazy"
+                                />
+                              ) : (
+                                <span>{artifact.label}</span>
+                              )}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </Fragment>
+              );
+            })}
+            {firstStepIndex === -1 && planCard}
           </div>
         )}
 
@@ -106,79 +258,75 @@ export function TraceView({
           <div className="trace-phases">
             {phases.map((phase) => (
               <span key={phase} className="trace-phase">
-                {phase}
+                {phaseLabelT(phase, t)}
               </span>
             ))}
           </div>
         )}
 
-        {steps.length > 0 && (
-          <div className="trace-steps">
-            {steps.map((step, index) => (
-              <div key={`${step.title}-${index}`} className="trace-step" data-status={step.status}>
-                <span className="trace-step-icon">
-                  {step.status === "done" ? "✓" : step.status === "failed" ? "!" : step.status === "running" ? "›" : "·"}
-                </span>
-                <div className="trace-step-main">
-                  <div className="trace-step-title">
-                    {step.title}
-                    {step.tool && <code>{step.tool}</code>}
-                    {step.status === "running" && <span className="trace-meta">{t("trace.running")}</span>}
-                    {step.duration_ms ? (
-                      <span className="trace-meta">{Math.round(step.duration_ms)}ms</span>
-                    ) : null}
-                    {step.attempts && step.attempts > 1 ? (
-                      <span className="trace-meta">{step.attempts}×</span>
-                    ) : null}
-                  </div>
-                  {step.description && step.description !== step.title && (
-                    <div className="trace-step-desc">{step.description}</div>
-                  )}
-                  {renderArgs(step.args) && (
-                    <div className="trace-step-args">{renderArgs(step.args)}</div>
-                  )}
-                  {step.error && <div className="trace-step-error">{step.error}</div>}
-                  {!step.error && step.result && (
-                    <div className="trace-step-result">{step.result}</div>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-
         {trace.verdict?.reason && (
-          <div className="trace-block">
-            <div className="trace-label">{t("trace.verdict")}</div>
-            <div className="trace-text">{trace.verdict.reason}</div>
+          <div className={`trace-verdict ${satisfied ? "ok" : verdict ? "bad" : ""}`}>
+            <span className="trace-verdict-icon" aria-hidden="true">
+              <Icon name={satisfied ? "checkCircle" : "alert"} size={15} />
+            </span>
+            <div>
+              <div className="trace-verdict-label">
+                {t("trace.verdict")} · {satisfied ? t("trace.verdictOk") : t("trace.verdictBad")}
+              </div>
+              <div className="trace-verdict-text">{trace.verdict.reason}</div>
+            </div>
           </div>
         )}
 
         {trace.artifacts && trace.artifacts.length > 0 && (
-          <div className="trace-block">
-            <div className="trace-label">{t("trace.artifacts")}</div>
+          <section className="trace-section">
+            <div className="trace-label">
+              <Icon name="image" size={12} />
+              {t("trace.artifacts")}
+            </div>
             <div className="trace-artifacts">
-              {trace.artifacts.map((artifact, index) =>
-                onArtifact && artifact.id ? (
+              {trace.artifacts.map((artifact, index) => {
+                const visual = artifact.kind === "screenshot" || artifact.kind === "image";
+                if (visual && artifact.id) {
+                  return (
+                    <button
+                      key={index}
+                      className="trace-artifact-thumb"
+                      title={artifact.label || artifact.path}
+                      onClick={() => onArtifact?.(artifact)}
+                    >
+                      <img src={api.artifactUrl(artifact.id, true)} alt={artifact.label || "image"} loading="lazy" />
+                      {artifact.label && <span>{artifact.label}</span>}
+                    </button>
+                  );
+                }
+                return onArtifact && artifact.id ? (
                   <button
                     key={index}
                     className="artifact-chip clickable"
                     title={artifact.path}
                     onClick={() => onArtifact(artifact)}
                   >
-                    {artifact.kind === "screenshot" ? "🖼" : "📄"} {artifact.label}
+                    <Icon name={visual ? "image" : "file"} size={12} />
+                    {artifact.label}
                   </button>
                 ) : (
                   <span key={index} className="artifact-chip" title={artifact.path}>
-                    {artifact.kind === "screenshot" ? "🖼" : "📄"} {artifact.label}
+                    <Icon name={visual ? "image" : "file"} size={12} />
+                    {artifact.label}
                   </span>
-                ),
-              )}
+                );
+              })}
             </div>
-          </div>
+          </section>
         )}
 
-        {trace.model && <div className="trace-model-line">{trace.model}</div>}
+        {trace.model && (
+          <div className="trace-model-line">
+            <Icon name="cpu" size={12} />
+            {trace.model}
+          </div>
+        )}
       </div>
     </details>
   );

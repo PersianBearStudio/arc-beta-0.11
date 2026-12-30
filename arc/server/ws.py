@@ -139,5 +139,18 @@ class Connection:
 def register(app: Any, bus: EventBus, kernel: Any) -> None:
     @app.websocket("/ws")
     async def websocket_endpoint(websocket: WebSocket) -> None:
+        app_obj = websocket.scope.get("app")
+        token = getattr(getattr(app_obj, "state", None), "access_token", "")
+        host = (websocket.headers.get("host") or "").split(":")[0].strip("[]").lower()
+        if token and host not in {"127.0.0.1", "localhost", "::1"}:
+            supplied = (
+                websocket.cookies.get("arc_token")
+                or websocket.query_params.get("token")
+                or websocket.headers.get("x-arc-token")
+                or ""
+            )
+            if supplied != token:
+                await websocket.close(code=4401)
+                return
         connection = Connection(websocket, bus, kernel)
         await connection.run()

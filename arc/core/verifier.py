@@ -31,10 +31,17 @@ class StepVerdict:
     ok: bool
     reason: str = ""
     fix: str = ""
+    reasoning: str = ""
     source: str = "model"
 
     def to_dict(self) -> dict[str, Any]:
-        return {"ok": self.ok, "reason": self.reason, "fix": self.fix, "source": self.source}
+        return {
+            "ok": self.ok,
+            "reason": self.reason,
+            "fix": self.fix,
+            "reasoning": self.reasoning,
+            "source": self.source,
+        }
 
 
 @dataclass(slots=True)
@@ -44,6 +51,7 @@ class MissionVerdict:
     evidence: list[str] = field(default_factory=list)
     retry_index: int | None = None
     replan_hint: str = ""
+    reasoning: str = ""
     source: str = "model"
 
     @property
@@ -57,6 +65,7 @@ class MissionVerdict:
             "evidence": self.evidence,
             "retry_index": self.retry_index,
             "replan_hint": self.replan_hint,
+            "reasoning": self.reasoning,
             "source": self.source,
         }
 
@@ -92,11 +101,13 @@ async def verify_mission(
     ]
     if observation:
         body.append(prompts.observation_block(observation))
+    body.append(
+        "Return ONLY the JSON object now. You cannot call tools in this step; there are no tools available."
+    )
     messages = [ChatMessage.system(prompts.VERIFY_SYSTEM), ChatMessage.user("\n\n".join(body))]
     try:
         parsed, result = await llm.complete_json(
             messages, role=role, temperature=0.0, max_tokens=1_400, session_id=session_id,
-            reasoning_effort="low",
         )
     except Exception as exc:  # noqa: BLE001
         log.warning("mission verification call failed: %s", exc)
@@ -112,6 +123,7 @@ async def verify_mission(
             kind=VerdictKind.SATISFIED,
             reason="steps completed; verifier returned unparseable output",
             evidence=_evidence_lines(steps),
+            reasoning=(result.reasoning or "")[:4_000],
             source="fallback",
         )
 
@@ -127,6 +139,7 @@ async def verify_mission(
         evidence=[str(item) for item in coerce_list(parsed.get("evidence"))][:12],
         retry_index=coerce_int(parsed["retry_task"], -1) if parsed.get("retry_task") is not None else None,
         replan_hint=coerce_str(parsed.get("replan_hint"))[:800],
+        reasoning=(result.reasoning or "")[:4_000],
         source="model",
     )
 
@@ -152,22 +165,28 @@ async def verify_step(
         f"Acceptance criterion:\n{step.get('acceptance') or '(none)'}",
         f"Result:\n{step.get('result') or '(empty)'}",
         f"Error:\n{step.get('error') or '(none)'}",
+        "Return ONLY the JSON object now. You cannot call tools in this step; there are no tools available.",
     ]
     messages = [ChatMessage.system(prompts.VERIFY_STEP_SYSTEM), ChatMessage.user("\n\n".join(body))]
     try:
-        parsed, _ = await llm.complete_json(
+        parsed, result = await llm.complete_json(
             messages, role=role, temperature=0.0, max_tokens=500, session_id=session_id,
-            reasoning_effort="low",
         )
     except Exception as exc:  # noqa: BLE001
         log.debug("step verification failed: %s", exc)
         return StepVerdict(ok=False, reason=str(exc), source="fallback")
     if parsed is None:
-        return StepVerdict(ok=False, reason="unparseable verification", source="fallback")
+        return StepVerdict(
+            ok=False,
+            reason="unparseable verification",
+            reasoning=(result.reasoning or "")[:4_000],
+            source="fallback",
+        )
     return StepVerdict(
         ok=coerce_bool(parsed.get("ok"), default=False),
         reason=coerce_str(parsed.get("reason"))[:600],
         fix=coerce_str(parsed.get("fix"))[:600],
+        reasoning=(result.reasoning or "")[:4_000],
         source="model",
     )
 

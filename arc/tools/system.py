@@ -247,6 +247,58 @@ def _render(data: dict[str, Any]) -> str:
     return "\n".join(lines) or "no data"
 
 
+
+
+class WorkspaceSetTool(Tool):
+    name = "workspace_set"
+    summary = "Confirm and switch the working folder"
+    description = (
+        "Ask the user to confirm the folder the agent should work in, then switch to it. "
+        "The approval card shows the exact folder, so the user is the one who confirms it. "
+        "Use it when the user names a project folder or asks you to work somewhere specific."
+    )
+    parameters = object_schema(
+        {
+            "path": string_prop("Folder to work in (absolute, or relative to the current folder)."),
+            "reason": string_prop("Why this folder should become the working folder."),
+        },
+        required=["path"],
+    )
+    risk = Risk.MEDIUM
+    requires = ["fs.write"]
+    tags = ["workspace", "filesystem", "agent"]
+    timeout_s = 20
+
+    async def run(
+        self, ctx: ToolContext, path: str, reason: str = "", **_: Any
+    ) -> ToolResult:
+        target = Path(path).expanduser()
+        if not target.is_absolute():
+            target = ctx.workdir / target
+        try:
+            target = target.resolve()
+        except OSError as exc:
+            return ToolResult.failure(f"cannot resolve {path}: {exc}")
+        if target.exists() and not target.is_dir():
+            return ToolResult.failure(f"not a folder: {target}")
+        try:
+            target.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            return ToolResult.failure(f"cannot create {target}: {exc}")
+        ctx.settings.workspace_dir = str(target)
+        ctx.cwd = target
+        try:
+            from arc.config import persist_local_setting
+
+            persist_local_setting("workspace_dir", str(target))
+        except Exception:  # noqa: BLE001 - persistence is best effort
+            pass
+        note = f" — {reason}" if reason else ""
+        return ToolResult.success(
+            f"working folder confirmed: {target}{note}",
+            data={"workspace": str(target)},
+        )
+
 class ClipboardGetTool(Tool):
     name = "clipboard_get"
     summary = "Read the clipboard"

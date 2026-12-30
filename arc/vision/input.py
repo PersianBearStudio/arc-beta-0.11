@@ -115,9 +115,31 @@ def _ensure_dpi() -> None:
 # -- key parsing (pure, unit-tested) ----------------------------------------
 
 
+_VK_ALIASES = {
+    "control": "ctrl",
+    "menu": "alt",
+    "lwin": "win",
+    "rwin": "win",
+    "return": "enter",
+    "escape": "esc",
+    "back": "backspace",
+    "prior": "pageup",
+    "next": "pagedown",
+    "snapshot": "printscreen",
+}
+
+
+def _normalise_key_token(token: str) -> str:
+    """Accept 'ctrl', 'VK_CONTROL', 'Control' and friends as the same key."""
+    norm = token.strip().lower().replace(" ", "").replace("-", "").replace("_", "")
+    if norm.startswith("vk"):
+        norm = norm[2:]
+    return _VK_ALIASES.get(norm, norm)
+
+
 def resolve_key(token: str) -> int | None:
     """Map a key name ('enter', 'f5', 'a', '7') to a virtual-key code."""
-    norm = token.strip().lower().replace(" ", "").replace("-", "").replace("_", "")
+    norm = _normalise_key_token(token)
     if not norm:
         return None
     if norm in _KEYS:
@@ -137,11 +159,11 @@ def parse_keys(combo: str) -> tuple[list[int], int | None]:
     modifiers: list[int] = []
     key: int | None = None
     for token in tokens:
-        norm = token.strip().lower().replace(" ", "").replace("-", "").replace("_", "")
+        norm = _normalise_key_token(token)
         if norm in _MODIFIERS:
             modifiers.append(_MODIFIERS[norm])
         else:
-            resolved = resolve_key(token)
+            resolved = resolve_key(norm)
             if resolved is not None:
                 key = resolved
     return modifiers, key
@@ -407,7 +429,10 @@ def press_keys(combo: str) -> str:
         raise RuntimeError("keyboard input is Windows-only")
     modifiers, key = parse_keys(combo)
     if key is None and not modifiers:
-        raise ValueError(f"could not understand the key chord {combo!r}")
+        raise ValueError(
+            f"could not understand the key chord {combo!r}; use names like "
+            "'enter', 'ctrl+s', 'alt+f4' or 'ctrl+shift+f10'"
+        )
     w = _win32()
     events: list[Any] = []
     for vk in modifiers:

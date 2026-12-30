@@ -40,7 +40,7 @@ from arc.tools.shell import (
     ShellRunTool,
     ShellSessionTool,
 )
-from arc.tools.system import ClipboardGetTool, ClipboardSetTool, SystemInfoTool
+from arc.tools.system import ClipboardGetTool, ClipboardSetTool, SystemInfoTool, WorkspaceSetTool
 from arc.tools.validate import coerce_scalars, validate
 from arc.tools.web import WebFetchTool, WebSearchTool
 
@@ -87,6 +87,7 @@ def build_all_tools() -> list[Tool]:
         AppLaunchTool(),
         # system
         SystemInfoTool(),
+        WorkspaceSetTool(),
         ClipboardGetTool(),
         ClipboardSetTool(),
         # web

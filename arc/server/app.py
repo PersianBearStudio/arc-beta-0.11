@@ -8,7 +8,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
@@ -119,6 +119,42 @@ def create_app(
         allow_methods=["*"],
         allow_headers=["*"],
     )
+
+    access_token = (resolved.access_token or "").strip()
+    app.state.access_token = access_token
+    if access_token:
+
+        @app.middleware("http")
+        async def _require_access_token(request: Request, call_next: Any) -> Any:
+            path = request.url.path
+            if path == "/api/health":
+                return await call_next(request)
+            # Requests that arrive directly on the loopback interface are the
+            # local UI and CLI; only forwarded (tunnelled) traffic needs the token.
+            host = (request.headers.get("host") or "").split(":")[0].strip("[]").lower()
+            if host in {"127.0.0.1", "localhost", "::1"}:
+                return await call_next(request)
+            supplied = (
+                request.cookies.get("arc_token")
+                or request.query_params.get("token")
+                or request.headers.get("x-arc-token")
+                or ""
+            )
+            authorization = request.headers.get("authorization", "")
+            if not supplied and authorization.lower().startswith("bearer "):
+                supplied = authorization[7:].strip()
+            if supplied != access_token:
+                return JSONResponse({"detail": "access token required"}, status_code=401)
+            response = await call_next(request)
+            if request.query_params.get("token") == access_token:
+                response.set_cookie(
+                    "arc_token",
+                    access_token,
+                    httponly=True,
+                    samesite="lax",
+                    max_age=7 * 24 * 3600,
+                )
+            return response
 
     api_prefix = "/api"
     for router in (

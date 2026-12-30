@@ -31,7 +31,7 @@ export interface AppState {
   view: ViewId;
   lang: "en" | "fa";
   connection: "connecting" | "open" | "closed";
-  health: { app: string; version: string; tools: number; providers: string[] } | null;
+  health: { app: string; version: string; tools: number; providers: string[]; engine?: string } | null;
   status: KernelStatus | null;
   doctor: DoctorReport | null;
 
@@ -42,6 +42,8 @@ export interface AppState {
   /** A finished-but-uncommitted answer, held until the reveal catches up. */
   pendingFinal: Record<string, any> | null;
   isThinking: boolean;
+  /** The mission the current turn is running, so "Stop" can actually cancel it. */
+  activeMissionId: string | null;
   phase: string | null;
   phaseTrace: string[];
   plan: any | null;
@@ -108,6 +110,7 @@ const initialState: AppState = {
   streaming: "",
   pendingFinal: null,
   isThinking: false,
+  activeMissionId: null,
   phase: null,
   phaseTrace: [],
   plan: null,
@@ -304,20 +307,45 @@ export const actions = {
   },
 
   async selectSession(sessionId: string) {
-    commit({ activeSessionId: sessionId });
+    commit({
+      activeSessionId: sessionId,
+      view: "chat",
+      streaming: "",
+      pendingFinal: null,
+      isThinking: false,
+      liveTrace: {},
+      phase: null,
+      activeMissionId: null,
+    });
     try {
       const detail = await api.session(sessionId);
-      commit({ messages: detail.messages, streaming: "", isThinking: false, liveTrace: {} });
+      commit({ messages: detail.messages, streaming: "", isThinking: false, liveTrace: {}, pendingFinal: null });
     } catch (error) {
       toast("err", describeError(error));
     }
   },
 
   async newSession() {
+    // Reuse an empty conversation instead of stacking untitled rows in the sidebar.
+    const empty = state.sessions.find((item) => item.message_count === 0);
+    if (empty) {
+      await actions.selectSession(empty.id);
+      commit({ view: "chat" });
+      return;
+    }
     try {
       const session = await api.createSession();
-      commit({ sessions: [session, ...state.sessions], activeSessionId: session.id, messages: [], streaming: "" });
-      commit({ view: "chat" });
+      commit({
+        sessions: [session, ...state.sessions],
+        activeSessionId: session.id,
+        messages: [],
+        streaming: "",
+        pendingFinal: null,
+        isThinking: false,
+        liveTrace: {},
+        activeMissionId: null,
+        view: "chat",
+      });
     } catch (error) {
       toast("err", describeError(error));
     }
@@ -354,6 +382,7 @@ export const actions = {
       messages: [...current.messages, optimistic],
       streaming: "",
       isThinking: true,
+      activeMissionId: null,
       phase: "observe",
       phaseTrace: [],
       liveTrace: { phases: ["observe"], steps: [], reasoning: [] },
@@ -389,14 +418,19 @@ export const actions = {
   },
 
   async stopTurn() {
-    const missionId = state.missions.find((mission) => mission.status === "running")?.id;
+    const fa = state.lang === "fa";
+    const missionId =
+      state.activeMissionId || state.missions.find((mission) => mission.status === "running")?.id;
     if (!missionId) {
-      toast("info", "nothing is running");
+      // A plain answer (no mission yet) cannot be cancelled on the server; stop showing
+      // the wait state locally so the button always does something visible.
+      if (state.isThinking) commit({ isThinking: false, phase: null, liveTrace: {} });
+      toast("info", fa ? "چیزی برای توقف نیست" : "nothing to stop");
       return;
     }
     try {
       await api.cancelMission(missionId);
-      toast("ok", "cancellation requested");
+      toast("ok", fa ? "درخواست توقف ثبت شد" : "cancellation requested");
     } catch (error) {
       toast("err", describeError(error));
     }
@@ -611,7 +645,7 @@ export const actions = {
           ].slice(0, 8),
         }));
       }
-      toast("ok", `${list.length} file(s) attached`);
+      toast("ok", state.lang === "fa" ? `${list.length} فایل پیوست شد` : `${list.length} file(s) attached`);
     } catch (error) {
       toast("err", describeError(error));
     } finally {
@@ -882,7 +916,8 @@ export const actions = {
     try {
       await api.decideApproval(id, granted, reason);
       commit((current) => ({ approvals: current.approvals.filter((approval) => approval.id !== id) }));
-      toast(granted ? "ok" : "info", granted ? "approved" : "denied");
+      const fa = state.lang === "fa";
+      toast(granted ? "ok" : "info", granted ? (fa ? "تأیید شد" : "approved") : fa ? "رد شد" : "denied");
       void actions.loadSecurity();
     } catch (error) {
       toast("err", describeError(error));
@@ -1006,7 +1041,7 @@ export const actions = {
           await actions.newSession();
         }
       }
-      toast("ok", "conversation deleted");
+      toast("ok", state.lang === "fa" ? "گفتگو حذف شد" : "conversation deleted");
     } catch (error) {
       toast("err", describeError(error));
     }
@@ -1097,10 +1132,31 @@ export const actions = {
     try {
       const result = await api.patchSettings(patch);
       commit({ appSettings: result.settings });
-      toast("ok", `updated ${result.changed.length} setting(s)`);
+      toast("ok", state.lang === "fa" ? "تنظیمات به‌روزرسانی شد" : `updated ${result.changed.length} setting(s)`);
       void actions.loadHealth();
     } catch (error) {
       toast("err", describeError(error));
+    } finally {
+      busy("settings", false);
+    }
+  },
+
+  async setWorkspace(path: string): Promise<boolean> {
+    busy("settings", true);
+    try {
+      const result = await api.patchSettings({ workspace_dir: path });
+      commit({ appSettings: result.settings });
+      toast(
+        "ok",
+        state.lang === "fa"
+          ? `پوشه کاری تنظیم شد: ${result.settings?.workspace_dir || path || "پیش‌فرض"}`
+          : `working folder set: ${result.settings?.workspace_dir || path || "default"}`,
+      );
+      void actions.loadHealth();
+      return true;
+    } catch (error) {
+      toast("err", describeError(error));
+      return false;
     } finally {
       busy("settings", false);
     }
@@ -1176,9 +1232,27 @@ export function applyEvent(event: StreamEvent) {
     if (["assistant.message", "turn.finished", "token", "phase.changed", "reasoning"].includes(kind)) return;
   }
 
+  // A live turn belongs to exactly one conversation. Tokens from a mission running
+  // in another session (a schedule, or a second tab) must never be typed into the
+  // chat on screen.
+  if (
+    event.session_id &&
+    ["token", "reasoning", "phase.changed", "assistant.message", "assistant.stored", "turn.started", "turn.finished"].includes(kind)
+  ) {
+    if (state.activeSessionId && event.session_id !== state.activeSessionId) {
+      if (kind === "turn.finished") void actions.loadSessions();
+      return;
+    }
+    if (!state.activeSessionId) commit({ activeSessionId: event.session_id });
+  }
+
   switch (kind) {
     case "token": {
-      commit((current) => ({ streaming: current.streaming + (data.text || ""), isThinking: false }));
+      commit((current) => ({ streaming: current.streaming + (data.text || "") }));
+      break;
+    }
+    case "stream.reset": {
+      commit({ streaming: "" });
       break;
     }
     case "phase.changed": {
@@ -1200,14 +1274,48 @@ export function applyEvent(event: StreamEvent) {
     case "reasoning": {
       const text = String(data.text || "");
       if (!text) break;
+      const phase = String(data.phase || "answer");
+      const step = typeof data.step === "number" ? data.step : undefined;
       commit((current) => {
         const existing = current.liveTrace.reasoning ?? [];
-        const index = existing.findIndex((item) => item.phase === "answer");
-        const reasoning =
-          index >= 0
-            ? existing.map((item, at) => (at === index ? { ...item, text: item.text + text } : item))
-            : [...existing, { phase: "answer", text }];
+        const last = existing[existing.length - 1];
+        // Stream chunks of one model call merge into one thought; a new step (or a
+        // new phase) starts a fresh entry so each step keeps its own thinking.
+        const merge =
+          last &&
+          last.phase === phase &&
+          (step === undefined ? last.step === undefined : last.step === step);
+        const reasoning = merge
+          ? [...existing.slice(0, -1), { ...last, text: last.text + text }]
+          : [...existing, { phase, text, step }];
         return { liveTrace: { ...current.liveTrace, reasoning } };
+      });
+      break;
+    }
+    case "turn.started": {
+      commit({ activeMissionId: null });
+      break;
+    }
+    case "mission.created": {
+      const missionId = String(event.mission_id || data.id || "");
+      if (missionId) commit({ activeMissionId: missionId });
+      scheduleMissionRefresh();
+      break;
+    }
+    case "mission.updated": {
+      scheduleMissionRefresh();
+      break;
+    }
+    case "mission.finished": {
+      if (event.mission_id && event.mission_id === state.activeMissionId) {
+        commit({ activeMissionId: null });
+      }
+      scheduleMissionRefresh();
+      pushActivity({
+        kind: "mission",
+        title: `mission ${String(data.status || "finished")}`,
+        detail: data.verdict?.reason ? String(data.verdict.reason).slice(0, 140) : "",
+        ok: data.status === "completed",
       });
       break;
     }
@@ -1221,6 +1329,7 @@ export function applyEvent(event: StreamEvent) {
     }
     case "task.updated": {
       const step = {
+        id: data.task_id ? String(data.task_id) : undefined,
         title: String(data.title || ""),
         description: (data.description as string) ?? undefined,
         tool: (data.tool as string) ?? null,
@@ -1232,8 +1341,10 @@ export function applyEvent(event: StreamEvent) {
       };
       commit((current) => {
         const steps = [...(current.liveTrace.steps ?? [])];
-        const index = steps.findIndex((item) => item.title === step.title);
-        if (index >= 0) steps[index] = { ...steps[index], ...step };
+        const index = step.id
+          ? steps.findIndex((item) => item.id === step.id)
+          : steps.findIndex((item) => item.title === step.title);
+        if (index >= 0) steps[index] = { ...steps[index], ...step, artifacts: steps[index].artifacts };
         else steps.push(step);
         return { liveTrace: { ...current.liveTrace, steps } };
       });
@@ -1250,6 +1361,33 @@ export function applyEvent(event: StreamEvent) {
       break;
     }
     case "tool.finished": {
+      const artifacts = Array.isArray(data.artifacts) ? data.artifacts : [];
+      if (artifacts.length) {
+        commit((current) => {
+          const steps = [...(current.liveTrace.steps ?? [])];
+          // Attach to the newest running step (usually the one that produced it).
+          for (let index = steps.length - 1; index >= 0; index -= 1) {
+            if (steps[index].status === "running") {
+              steps[index] = {
+                ...steps[index],
+                artifacts: [...(steps[index].artifacts ?? []), ...artifacts],
+              };
+              break;
+            }
+          }
+          const seen = new Set(
+            (current.liveTrace.artifacts ?? []).map((item: any) => item.path || item.label),
+          );
+          const fresh = artifacts.filter((item: any) => !seen.has(item.path || item.label));
+          return {
+            liveTrace: {
+              ...current.liveTrace,
+              steps,
+              artifacts: [...(current.liveTrace.artifacts ?? []), ...fresh],
+            },
+          };
+        });
+      }
       pushActivity({
         kind: "tool",
         title: String(data.tool || "tool"),
@@ -1265,7 +1403,7 @@ export function applyEvent(event: StreamEvent) {
           ? current.approvals
           : [...current.approvals, approval],
       }));
-      toast("info", `approval needed: ${approval.tool}`);
+      toast("info", state.lang === "fa" ? `نیاز به تأیید: ${approval.tool}` : `approval needed: ${approval.tool}`);
       pushActivity({ kind: "approval", title: approval.tool, detail: approval.summary, risk: approval.risk });
       break;
     }
@@ -1304,6 +1442,7 @@ export function applyEvent(event: StreamEvent) {
       const hadPending = Boolean(state.pendingFinal);
       commit((current) => ({
         isThinking: false,
+        activeMissionId: null,
         phase: null,
         liveTrace: {},
         // If the answer is still typing out, keep it on screen; commitFinal swaps in
@@ -1324,20 +1463,6 @@ export function applyEvent(event: StreamEvent) {
         break;
       }
       commit((current) => finalizeStored(current, payload));
-      break;
-    }
-    case "mission.created":
-    case "mission.updated":
-    case "mission.finished": {
-      scheduleMissionRefresh();
-      if (kind === "mission.finished") {
-        pushActivity({
-          kind: "mission",
-          title: `mission ${String(data.status || "finished")}`,
-          detail: data.verdict?.reason ? String(data.verdict.reason).slice(0, 140) : "",
-          ok: data.status === "completed",
-        });
-      }
       break;
     }
     case "voice.state": {

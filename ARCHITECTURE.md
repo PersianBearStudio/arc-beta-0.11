@@ -60,6 +60,31 @@ reality differs, `PROJECT_STATUS.md` records the gap.
 Everything is `async` at the boundary. Blocking Win32 work runs on a dedicated worker
 thread pool (`arc.runtime.blocking`) so the event loop is never stalled.
 
+### The native Rust core (`arc-rs/`) — the default runtime
+
+The server can run entirely on a native Rust runtime, `arc-core.exe` (crate `arc-core`
+in `arc-rs/`). It speaks the same HTTP + WebSocket API and uses the same SQLite file
+(`data/arc.db`), so the React UI and every stored session work unchanged.
+`scripts/start-server.ps1` prefers it; `-Engine python` falls back to the FastAPI
+kernel described below.
+
+| Module | Responsibility |
+| --- | --- |
+| `main.rs` | `arc-core serve --host --port`, `arc-core chat "…"`, `--version`; opens the store, marks stale missions failed, boots axum |
+| `config.rs` | reads `config/arc.toml` + `config/arc.local.toml` + `.env`; routing resolution, security policy, provider rows |
+| `db.rs` | rusqlite store: sessions, messages, missions, tool_calls, artifacts, notes (+FTS5), notifications, approvals; creates the full schema on a fresh install |
+| `bus.rs` | broadcast event bus with a replay ring for WebSocket reconnects |
+| `llm.rs` | OpenAI-compatible SSE client: `reasoning_content`, tool-call deltas, fallback chain, 400-parameter adaptation, header / first-token / idle / total timeouts |
+| `agent.rs` | native tool-calling loop: system prompt, history, live reasoning/token/tool events, approval gate, repeat guard, mission trace |
+| `approvals.rs` | approval broker (`approval.requested` / `approval.decided`) |
+| `server.rs` | axum router: `/api/*`, `/ws`, `/ui`, access-token auth (`?token=` → `arc_token` cookie) |
+| `tools/` | the 42 tools: fs, shell, web, browser (CDP to Edge/Chrome), vision, git, memory, … |
+
+Events emitted during one turn: `turn.started`, `phase.changed`, `reasoning`,
+`token`, `task.updated` (also while a tool call is still being formed),
+`stream.reset`, `tool.started`, `tool.finished`, `approval.requested`,
+`assistant.stored`, `mission.finished`, `turn.finished`.
+
 ---
 
 ## 3. The kernel loop

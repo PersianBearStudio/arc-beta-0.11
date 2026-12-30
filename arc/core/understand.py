@@ -8,11 +8,12 @@ degraded, but never silently wrong. The intent records which path produced it.
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
 from arc.core import prompts
-from arc.llm.json_utils import coerce_bool, coerce_list, coerce_str
+from arc.llm.json_utils import coerce_bool, coerce_list, coerce_str, extract_json_object
 from arc.llm.types import ChatMessage
 from arc.logging_setup import get_logger
 from arc.types import IntentKind
@@ -87,6 +88,7 @@ async def understand(
     conversation: list[tuple[str, str]] | None = None,
     session_id: str | None = None,
     cursor_mode: bool = False,
+    on_reasoning: Callable[[str], None] | None = None,
 ) -> Intent:
     text = (user_text or "").strip()
     if not text:
@@ -104,10 +106,41 @@ async def understand(
         f"User message:\n{text}",
     ]
     messages = [ChatMessage.system(parts[0]), ChatMessage.user("\n\n".join(parts[1:]))]
+
+    # Stream the classification first: the model's thinking is forwarded live while
+    # it decides what the request is, and the collected text is parsed as JSON. If
+    # the stream yields nothing usable, fall through to the escalating JSON call.
+    streamed_reasoning = False
+
+    def _forward(chunk: str) -> None:
+        nonlocal streamed_reasoning
+        streamed_reasoning = True
+        if on_reasoning is not None:
+            on_reasoning(chunk)
+
     try:
+        collected: list[str] = []
+        async for chunk in llm.stream(
+            messages, role="fast", temperature=0.0, max_tokens=2_000, session_id=session_id,
+        ):
+            if chunk.done:
+                break
+            if chunk.reasoning:
+                _forward(chunk.reasoning)
+            if chunk.text:
+                collected.append(chunk.text)
+        parsed = extract_json_object("".join(collected))
+        if parsed is not None:
+            return _from_payload(parsed, text)
+    except Exception as exc:  # noqa: BLE001
+        log.debug("streaming understanding failed (%s); falling back to JSON call", exc)
+
+    try:
+        # No explicit reasoning_effort: the configured model effort wins. Forcing a
+        # level here made thinking-heavy models spend the whole JSON budget on hidden
+        # reasoning and return nothing (three 20s attempts before falling back).
         parsed, result = await llm.complete_json(
             messages, role="fast", temperature=0.0, max_tokens=1200, session_id=session_id,
-            reasoning_effort="low",
         )
     except Exception as exc:  # noqa: BLE001
         log.warning("understanding call failed (%s); using heuristics", exc)
@@ -119,6 +152,8 @@ async def understand(
         fallback.raw = {"raw_text": (result.text or "")[:1_000]}
         return fallback
 
+    if not streamed_reasoning and result.reasoning:
+        _forward(result.reasoning)
     return _from_payload(parsed, text)
 
 

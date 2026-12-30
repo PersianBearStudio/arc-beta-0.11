@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
@@ -198,6 +199,12 @@ class ExecutionResult:
     stopped_reason: str = ""
     budget_exhausted: bool = False
     cancelled: bool = False
+    #: How the run ended when the model drove it: "finish" | "give_up" | "budget" | "".
+    stop_kind: str = ""
+    #: The model's own closing words, when it chose to finish.
+    answer: str = ""
+    #: Reasoning produced while driving the run (decide / verify), in order.
+    reasoning: list[dict[str, str]] = field(default_factory=list)
 
     @property
     def done_count(self) -> int:
@@ -224,6 +231,8 @@ class ExecutionResult:
             "done": self.done_count,
             "failed": self.failed_count,
             "skipped": self.skipped_count,
+            "stop_kind": self.stop_kind,
+            "answer": self.answer,
         }
 
 
@@ -261,6 +270,7 @@ class Executor:
         self._context_log: list[str] = []
         #: What each completed step produced, so later steps can cite it ({{N.field}}).
         self._results: dict[int, dict[str, Any]] = {}
+        self._pending_reasoning: list[dict[str, str]] = []
 
     # ------------------------------------------------------------------
 
@@ -377,6 +387,453 @@ class Executor:
 
     # ------------------------------------------------------------------
 
+    async def execute_adaptive(
+        self,
+        *,
+        goal: str,
+        tool_catalog: list[dict[str, Any]],
+        constraints: Sequence[str] = (),
+        observation: str = "",
+        memory: str = "",
+        role: str = "reasoning",
+        next_task_id: Callable[[int, "TaskSpec"], str] | None = None,
+        max_steps: int | None = None,
+    ) -> ExecutionResult:
+        """Run the goal as a loop the model drives, one real step at a time.
+
+        This is the alternative to :meth:`run`. Instead of executing a graph drawn
+        before the first observation, the model is asked what to do next using the
+        *actual* results so far. A step that fails informs the next decision rather
+        than cancelling work that had not been attempted yet.
+
+        The loop still cannot exceed the mission budget, and it stops immediately on
+        cancellation. Every decision is persisted as a task row, so the transcript
+        stays a truthful record even though the plan was never known in advance.
+        """
+        from arc.core import decision as dec
+        from arc.core.planner import TaskSpec  # local: avoids a cycle at import time
+
+        result = ExecutionResult()
+        if self.llm is None:
+            result.stopped_reason = "no model is available to decide what to do"
+            result.stop_kind = "give_up"
+            return result
+
+        limit = max_steps or max(1, self.budget.max_tool_calls)
+        steps: list[dict[str, Any]] = []
+        repeated = 0
+        failure = ""
+
+        while len(steps) < limit:
+            if getattr(self.ctx, "cancel_event", None) is not None and self.ctx.cancel_event.is_set():
+                result.cancelled = True
+                result.stopped_reason = "cancelled"
+                result.stop_kind = "cancelled"
+                break
+            try:
+                self.budget.check()
+            except BudgetExhausted as exc:
+                result.budget_exhausted = True
+                result.stopped_reason = str(exc)
+                result.stop_kind = "budget"
+                break
+
+            action, raw = await dec.decide(
+                self.llm,
+                goal=goal,
+                tools=tool_catalog,
+                steps=steps,
+                observation=observation,
+                memory=memory,
+                constraints=list(constraints),
+                failure=failure,
+                role=role,
+                session_id=getattr(self.ctx, "session_id", None),
+            )
+            self._account(raw)
+            if getattr(raw, "reasoning", ""):
+                self._emit_reasoning(raw.reasoning, "decide", step=len(result.outcomes))
+                result.reasoning.append(
+                    {"phase": "decide", "text": raw.reasoning[:4_000], "step": len(result.outcomes)}
+                )
+
+            if action.kind == "finish":
+                result.stop_kind = "finish"
+                result.answer = action.answer
+                break
+            if action.kind == "give_up":
+                result.stop_kind = "give_up"
+                result.stopped_reason = action.reason or "the agent could not complete the goal"
+                break
+            if not action.is_action:
+                # Unparseable reply: one retry, then a truthful stop rather than a
+                # silent hang or an invented step.
+                if action.invalid and repeated < 1:
+                    repeated += 1
+                    continue
+                result.stop_kind = "give_up"
+                result.stopped_reason = "the model did not choose a usable next action"
+                break
+
+            # A model that repeats the same call is stuck — whether it failed or
+            # already succeeded. Make it aware of that before it burns the budget.
+            signature = action.signature()
+            history = [step.get("signature") for step in steps]
+            repeats = history.count(signature)
+            if repeats:
+                self.budget.iterations += 1  # count the nudge against the loop guard
+                failed_before = any(
+                    step.get("signature") == signature and step.get("status") != TaskStatus.DONE.value
+                    for step in steps
+                )
+                if failed_before:
+                    failure = (
+                        "You already tried exactly this action and it did not succeed. "
+                        "Look at the error and change something about the approach."
+                    )
+                    if repeats >= 2:
+                        result.stop_kind = "give_up"
+                        result.stopped_reason = "the agent kept repeating a failing action"
+                        break
+                else:
+                    failure = (
+                        "You already ran exactly this action and it succeeded. Repeating it "
+                        "changes nothing. Take a different step, or call finish if the goal is met."
+                    )
+                    if repeats >= 2:
+                        result.stop_kind = "give_up"
+                        result.stopped_reason = "the agent kept repeating an action that already succeeded"
+                        break
+                continue
+
+            spec = TaskSpec(
+                title=action.why or f"{action.tool}",
+                description=action.why,
+                tool=action.tool,
+                args=dict(action.args),
+            )
+            index = len(steps)
+            task_id = next_task_id(index, spec) if next_task_id else f"arc-{self.mission_id}-{index}"
+            self._emit_task(task_id, spec, TaskStatus.RUNNING, args=spec.args)
+            self._persist(task_id, {"status": TaskStatus.RUNNING.value})
+
+            outcome = await self._run_step(index, spec, task_id, goal)
+            result.outcomes.append(outcome)
+            if self._pending_reasoning:
+                result.reasoning.extend(self._pending_reasoning)
+                self._pending_reasoning.clear()
+            self._remember(outcome)
+
+            steps.append(
+                {
+                    "tool": spec.tool,
+                    "args": spec.args,
+                    "status": outcome.status,
+                    "result": outcome.result,
+                    "error": outcome.error,
+                    "signature": signature,
+                }
+            )
+            failure = (
+                f"{spec.tool} failed: {outcome.error}"
+                if outcome.error
+                else ""
+            )
+
+        if not result.stop_kind:
+            result.stop_kind = "budget"
+            if not result.stopped_reason:
+                result.stopped_reason = "the step limit was reached"
+        return result
+
+    async def execute_native(
+        self,
+        *,
+        goal: str,
+        tool_specs: Sequence[Any],
+        constraints: Sequence[str] = (),
+        observation: str = "",
+        memory: str = "",
+        role: str = "reasoning",
+        next_task_id: Callable[[int, TaskSpec], str] | None = None,
+        max_steps: int | None = None,
+        plan: Any = None,
+    ) -> ExecutionResult:
+        """Run the goal as a native tool-calling conversation (OpenCode style).
+
+        The model sees the goal, the tools as real function schemas and the plan as a
+        todo list. It calls tools directly; each real result is appended to the
+        conversation and the model decides what to do next. There is no JSON-in-text
+        protocol and no per-step verifier call: one model call per step, and the model
+        stops by answering without a tool call.
+        """
+        from arc.llm.types import ChatResult
+
+        result = ExecutionResult()
+        if self.llm is None:
+            result.stopped_reason = "no model is available to decide what to do"
+            result.stop_kind = "give_up"
+            return result
+
+        limit = max_steps or max(1, self.budget.max_tool_calls)
+        todo: list[dict[str, Any]] = []
+        for task in getattr(plan, "tasks", None) or []:
+            todo.append({"title": task.title, "tool": task.tool, "status": "pending"})
+
+        messages: list[ChatMessage] = [
+            ChatMessage.system(
+                prompts.native_agent_system(
+                    goal=goal,
+                    constraints=constraints,
+                    observation=observation,
+                    memory=memory,
+                    plan=plan,
+                    todo=todo,
+                )
+            ),
+            ChatMessage.user(f"Goal:\n{goal}"),
+        ]
+        steps: list[dict[str, Any]] = []
+        signatures: list[str] = []
+        todo_dirty = False
+
+        while len(steps) < limit:
+            if getattr(self.ctx, "cancel_event", None) is not None and self.ctx.cancel_event.is_set():
+                result.cancelled = True
+                result.stopped_reason = "cancelled"
+                result.stop_kind = "cancelled"
+                break
+            try:
+                self.budget.check()
+            except BudgetExhausted as exc:
+                result.budget_exhausted = True
+                result.stopped_reason = str(exc)
+                result.stop_kind = "budget"
+                break
+
+            text_parts: list[str] = []
+            reasoning_parts: list[str] = []
+            calls: list[Any] = []
+            usage = None
+            model_name = ""
+            provider_name = ""
+            try:
+                async for chunk in self.llm.stream(
+                    messages,
+                    role=role,
+                    tools=list(tool_specs),
+                    temperature=0.2,
+                    max_tokens=4_000,
+                    reasoning_effort="high",
+                    session_id=getattr(self.ctx, "session_id", None),
+                    mission_id=self.mission_id,
+                ):
+                    if chunk.reasoning:
+                        reasoning_parts.append(chunk.reasoning)
+                        self._emit_reasoning(chunk.reasoning, "decide", step=len(steps))
+                    if chunk.text:
+                        text_parts.append(chunk.text)
+                    if chunk.tool_call_delta is not None:
+                        calls.append(chunk.tool_call_delta)
+                    if chunk.usage is not None:
+                        usage = chunk.usage
+                    model_name = chunk.model or model_name
+                    provider_name = chunk.provider or provider_name
+                    if chunk.done:
+                        break
+            except Exception as exc:  # noqa: BLE001
+                result.stopped_reason = f"the model call failed: {exc}"
+                result.stop_kind = "give_up"
+                break
+
+            if usage is not None:
+                self._spend_usage(
+                    ChatResult(text="", usage=usage, model=model_name, provider=provider_name)
+                )
+            if reasoning_parts:
+                result.reasoning.append(
+                    {"phase": "decide", "text": "".join(reasoning_parts)[:4_000], "step": len(steps)}
+                )
+
+            text = "".join(text_parts).strip()
+            if not calls:
+                if text:
+                    result.answer = text
+                    result.stop_kind = "finish"
+                else:
+                    result.stop_kind = "give_up"
+                    result.stopped_reason = "the model returned no action and no answer"
+                break
+
+            messages.append(ChatMessage.assistant(text, tool_calls=list(calls)))
+            stop = False
+            for call in calls:
+                name = (call.name or "").strip()
+                args = dict(call.arguments or {})
+                signature = f"{name}:{json.dumps(args, sort_keys=True, default=str)}"
+                repeats = signatures.count(signature)
+                if repeats:
+                    failed_before = any(
+                        item.get("signature") == signature and item.get("status") != TaskStatus.DONE.value
+                        for item in steps
+                    )
+                    if failed_before:
+                        note = (
+                            "You already tried exactly this action and it did not succeed. "
+                            "Change the arguments or the approach."
+                        )
+                    else:
+                        note = (
+                            "You already ran exactly this action and it succeeded. Repeating it "
+                            "changes nothing — take a different step or finish with your report."
+                        )
+                    messages.append(ChatMessage.tool(call.id, f"NOT RUN: {note}", name=name))
+                    if repeats >= 2:
+                        result.stop_kind = "give_up"
+                        result.stopped_reason = "the agent kept repeating an action that already ran"
+                        stop = True
+                        break
+                    continue
+
+                index = len(steps)
+                title = self._native_title(text, name, args, todo)
+                description = text[:400] or f"{name} {json.dumps(args, ensure_ascii=False)[:200]}"
+                spec = TaskSpec(title=title, description=description, tool=name, args=args)
+                task_id = next_task_id(index, spec) if next_task_id else f"arc-{self.mission_id}-{index}"
+                self._emit_task(task_id, spec, TaskStatus.RUNNING, args=args)
+                self._persist(task_id, {"status": TaskStatus.RUNNING.value})
+                started = time.perf_counter()
+                self.budget.iterations += 1
+                try:
+                    text_out, error, artifacts, data = await self._run_tool(spec, task_id, args)
+                except BudgetExhausted as exc:
+                    result.budget_exhausted = True
+                    result.stopped_reason = str(exc)
+                    result.stop_kind = "budget"
+                    stop = True
+                    break
+                duration_ms = (time.perf_counter() - started) * 1000
+                status = TaskStatus.DONE if error is None else TaskStatus.FAILED
+                outcome = StepOutcome(
+                    index=index,
+                    task_id=task_id,
+                    title=title,
+                    tool=name,
+                    status=status.value,
+                    result=truncate(text_out, 8_000),
+                    error=error,
+                    duration_ms=duration_ms,
+                    artifacts=artifacts,
+                    attempts=1,
+                    args=redact_obj(args),
+                    description=description,
+                )
+                result.outcomes.append(outcome)
+                self._results[index] = _reference_namespace(data, artifacts, text_out)
+                self._persist(
+                    task_id,
+                    {
+                        "status": status.value,
+                        "result": truncate(text_out, 8_000),
+                        "error": error,
+                        "artifacts": artifacts,
+                        "attempts": 1,
+                    },
+                )
+                self._emit_task(
+                    task_id, spec, status, result=outcome.result, error=error,
+                    duration_ms=duration_ms, args=args,
+                )
+                self._remember(outcome)
+                signatures.append(signature)
+                steps.append(
+                    {
+                        "tool": name,
+                        "args": args,
+                        "status": status.value,
+                        "result": outcome.result,
+                        "error": error,
+                        "signature": signature,
+                    }
+                )
+                if self._advance_todo(todo, name, title, status):
+                    todo_dirty = True
+                tool_content = outcome.result if error is None else f"ERROR: {error}\n{outcome.result}"
+                messages.append(ChatMessage.tool(call.id, truncate(tool_content, 8_000), name=name))
+            if stop:
+                break
+            if todo_dirty and todo:
+                messages.append(ChatMessage.user(self._todo_block(todo)))
+                todo_dirty = False
+
+        if not result.stop_kind:
+            result.stop_kind = "budget"
+            if not result.stopped_reason:
+                result.stopped_reason = "the step limit was reached"
+        return result
+
+    def _spend_usage(self, result: Any) -> None:
+        usage = getattr(result, "usage", None)
+        if usage is None:
+            return
+        if self.on_usage is not None:
+            try:
+                self.on_usage(result)
+                return
+            except Exception:  # noqa: BLE001
+                pass
+        try:
+            self.budget.spend(tokens_in=usage.prompt_tokens, tokens_out=usage.completion_tokens)
+        except Exception:  # noqa: BLE001
+            pass
+
+    @staticmethod
+    def _native_title(text: str, name: str, args: dict[str, Any], todo: list[dict[str, Any]]) -> str:
+        for item in todo:
+            if item.get("status") == "pending" and item.get("tool") == name:
+                return str(item.get("title") or name)
+        first = next((line.strip() for line in (text or "").splitlines() if line.strip()), "")
+        if first:
+            return truncate(first, 90)
+        short = json.dumps(args, ensure_ascii=False, default=str)
+        return truncate(f"{name} {short}", 90)
+
+    @staticmethod
+    def _advance_todo(todo: list[dict[str, Any]], name: str, title: str, status: TaskStatus) -> bool:
+        for item in todo:
+            if item.get("status") != "pending":
+                continue
+            if item.get("title") == title or item.get("tool") == name:
+                item["status"] = "done" if status == TaskStatus.DONE else "failed"
+                return True
+        return False
+
+    @staticmethod
+    def _todo_block(todo: list[dict[str, Any]]) -> str:
+        lines = ["Plan progress (todo list):"]
+        for index, item in enumerate(todo):
+            lines.append(f"{index + 1}. [{item.get('status', 'pending')}] {item.get('title', '')}")
+        return "\n".join(lines)
+
+
+    def _account(self, raw: Any) -> None:
+        """Charge one model call against the budget and the caller's meter."""
+        usage = getattr(raw, "usage", None)
+        if usage is None:
+            return
+        if self.on_usage is not None:
+            try:
+                self.on_usage(raw)
+                return
+            except Exception:  # noqa: BLE001
+                pass
+        try:
+            self.budget.spend(
+                tokens_in=usage.prompt_tokens, tokens_out=usage.completion_tokens
+            )
+        except Exception:  # noqa: BLE001
+            pass
+
     def _dependency_state(self, spec: TaskSpec, statuses: Sequence[str]) -> str:
         if not spec.depends_on:
             return "ready"
@@ -468,6 +925,11 @@ class Executor:
                     use_model=self.llm is not None,
                     session_id=self.ctx.session_id,
                 )
+                if verdict.reasoning:
+                    self._emit_reasoning(verdict.reasoning, "verify", step=index)
+                    self._pending_reasoning.append(
+                        {"phase": "verify", "text": verdict.reasoning[:4_000], "step": index}
+                    )
                 verified = verdict.ok
                 if verdict.reason:
                     evidence = verdict.reason
@@ -554,7 +1016,6 @@ class Executor:
                 max_tokens=1_200,
                 session_id=self.ctx.session_id,
                 mission_id=self.mission_id,
-                reasoning_effort="low" if self.complexity == "simple" else "high",
             )
         except Exception as exc:  # noqa: BLE001
             return "", f"reasoning step failed: {exc}"
@@ -563,9 +1024,10 @@ class Executor:
                 self.on_usage(result)
             except Exception:  # noqa: BLE001
                 pass
-        self.budget.spend(
-            tokens_in=result.usage.prompt_tokens, tokens_out=result.usage.completion_tokens
-        )
+        else:
+            self.budget.spend(
+                tokens_in=result.usage.prompt_tokens, tokens_out=result.usage.completion_tokens
+            )
         text = result.text.strip()
         if not text:
             return "", "the reasoning step produced no output"
@@ -667,6 +1129,22 @@ class Executor:
             self.persist(task_id, fields)
         except Exception as exc:  # noqa: BLE001
             log.warning("failed to persist task %s: %s", task_id, exc)
+
+    def _emit_reasoning(self, text: str, phase: str, step: int | None = None) -> None:
+        if self.bus is None or not text:
+            return
+        try:
+            payload: dict[str, Any] = {"text": text, "phase": phase}
+            if step is not None:
+                payload["step"] = step
+            self.bus.publish(
+                EventKind.REASONING,
+                payload,
+                mission_id=self.mission_id,
+                session_id=self.ctx.session_id,
+            )
+        except Exception:  # noqa: BLE001
+            pass
 
     def _emit_task(
         self,

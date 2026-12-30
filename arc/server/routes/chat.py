@@ -63,9 +63,11 @@ def _build_attachments(kernel: Kernel, ids: list[str]) -> Any:
         path = _authorised_path(kernel, record.path)
         if path is None:
             continue
-        attachments.names.append(record.label or path.name)
+        display_name = record.label or path.name
+        attachments.names.append(display_name)
 
         if path.suffix.lower() in IMAGE_SUFFIXES:
+            attachments.files.append({"name": display_name, "path": str(path), "kind": "image"})
             if not vision_allowed:
                 attachments.notes.append(
                     f"{path.name} was not sent: {vision_reason}"
@@ -79,9 +81,11 @@ def _build_attachments(kernel: Kernel, ids: list[str]) -> Any:
 
         context = _extract_context(path)
         if context.get("kind") == "text":
-            attachments.text_blocks.append({"name": path.name, "text": context.get("text", "")})
+            attachments.files.append({"name": display_name, "path": str(path), "kind": "text"})
+            attachments.text_blocks.append({"name": display_name, "text": context.get("text", "")})
         else:
-            attachments.notes.append(f"{path.name} is binary and was not inlined")
+            attachments.files.append({"name": display_name, "path": str(path), "kind": "binary"})
+            attachments.notes.append(f"{display_name} is binary and was not inlined (path: {path})")
 
     return attachments
 

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import time
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -20,12 +21,15 @@ from arc.errors import CapabilityMissing
 from arc.logging_setup import get_logger
 from arc.runtime import try_import
 
+from .steel_browser import steel_session
+
 log = get_logger(__name__)
 
 _playwright = None
 _browser = None
 _context = None
 _page = None
+_steel_scope: ExitStack | None = None
 _session_loop: asyncio.AbstractEventLoop | None = None
 _lock: asyncio.Lock | None = None
 
@@ -43,6 +47,51 @@ def _require():
     if module is None:
         raise CapabilityMissing("browser.control", install_hint())
     return module
+
+
+@contextmanager
+def _steel_browser_scope():
+    """Keep the Steel session (when configured) open for the browser session."""
+    with steel_session() as cdp_url:
+        yield cdp_url
+
+
+def _release_steel_scope() -> None:
+    """Release the active Steel session, if one was opened."""
+    global _steel_scope
+    scope, _steel_scope = _steel_scope, None
+    if scope is not None:
+        try:
+            scope.close()
+        except Exception:  # noqa: BLE001
+            log.info("browser: could not release the Steel session")
+
+
+async def _shutdown_browser(*, stop_playwright: bool) -> None:
+    """Close the browser, stop the driver when asked and release the Steel session."""
+    global _playwright, _browser, _context, _page
+    browser = _browser
+    context = _context
+    driver = _playwright if stop_playwright else None
+    _browser = _context = _page = None
+    if stop_playwright:
+        _playwright = None
+    try:
+        if browser is not None:
+            try:
+                if context is not None:
+                    await context.close()
+            finally:
+                await browser.close()
+    except Exception:  # noqa: BLE001
+        pass
+    finally:
+        try:
+            if driver is not None:
+                await driver.stop()
+        except Exception:  # noqa: BLE001
+            pass
+        _release_steel_scope()
 
 
 @dataclass(slots=True)
@@ -80,13 +129,14 @@ async def _get_lock() -> asyncio.Lock:
 
 async def ensure_page(settings: Any) -> Any:
     """Start Chromium if needed and return the active page."""
-    global _playwright, _browser, _context, _page, _session_loop
+    global _playwright, _browser, _context, _page, _session_loop, _steel_scope
     lock = await _get_lock()
     async with lock:
         loop = asyncio.get_running_loop()
         if _session_loop is not loop:
             # A previous event loop is gone; nothing from it is reusable.
             _playwright = _browser = _context = _page = None
+            _release_steel_scope()
             _session_loop = loop
 
         # A browser or context can die while the *page object* still looks open
@@ -113,32 +163,50 @@ async def ensure_page(settings: Any) -> Any:
         launch: dict[str, Any] = {"headless": headless}
         if channel:
             launch["channel"] = channel
+        scope = ExitStack()
+        cdp_url = scope.enter_context(_steel_browser_scope())
+        _steel_scope = scope
+        if cdp_url:
+            try:
+                browser = await _playwright.chromium.connect_over_cdp(cdp_url)
+            except Exception:  # noqa: BLE001
+                _release_steel_scope()
+                raise CapabilityMissing(
+                    "browser.control",
+                    "Could not connect to the remote browser session",
+                ) from None
+        else:
+            try:
+                browser = await _playwright.chromium.launch(**launch)
+            except Exception as exc:  # noqa: BLE001
+                _release_steel_scope()
+                raise CapabilityMissing(
+                    "browser.control",
+                    f"Chromium could not start ({exc}). Run: {install_hint()}",
+                ) from exc
+        _browser = browser
         try:
-            _browser = await _playwright.chromium.launch(**launch)
-        except Exception as exc:  # noqa: BLE001
-            raise CapabilityMissing(
-                "browser.control",
-                f"Chromium could not start ({exc}). Run: {install_hint()}",
-            ) from exc
-        width = int(getattr(browser_settings, "viewport_width", 1440))
-        height = int(getattr(browser_settings, "viewport_height", 900))
-        _context = await _browser.new_context(viewport={"width": width, "height": height})
-        _context.set_default_timeout(int(getattr(browser_settings, "timeout_ms", 20_000)))
-        _page = await _context.new_page()
-        log.info("browser: launched chromium (headless=%s)", headless)
+            if cdp_url:
+                _context = _browser.contexts[0]
+                _context.set_default_timeout(int(getattr(browser_settings, "timeout_ms", 20_000)))
+                _page = _context.pages[0] if _context.pages else await _context.new_page()
+                log.info("browser: connected to the remote session")
+            else:
+                width = int(getattr(browser_settings, "viewport_width", 1440))
+                height = int(getattr(browser_settings, "viewport_height", 900))
+                _context = await _browser.new_context(viewport={"width": width, "height": height})
+                _context.set_default_timeout(int(getattr(browser_settings, "timeout_ms", 20_000)))
+                _page = await _context.new_page()
+                log.info("browser: launched chromium (headless=%s)", headless)
+        except Exception:  # noqa: BLE001
+            await _shutdown_browser(stop_playwright=False)
+            raise
         return _page
 
 
 async def _reset_session() -> None:
     """Tear down a dead session without touching the Playwright driver itself."""
-    global _browser, _context, _page
-    for closer in (_context, _browser):
-        try:
-            if closer is not None:
-                await closer.close()
-        except Exception:  # noqa: BLE001
-            pass
-    _browser = _context = _page = None
+    await _shutdown_browser(stop_playwright=False)
 
 
 def _looks_closed(exc: Exception) -> bool:
@@ -164,19 +232,7 @@ async def _with_recovery(settings: Any, operation: Any) -> Any:
 
 
 async def close_browser() -> None:
-    global _playwright, _browser, _context, _page
-    for closer in (_context, _browser):
-        try:
-            if closer is not None:
-                await closer.close()
-        except Exception:  # noqa: BLE001
-            pass
-    try:
-        if _playwright is not None:
-            await _playwright.stop()
-    except Exception:  # noqa: BLE001
-        pass
-    _playwright = _browser = _context = _page = None
+    await _shutdown_browser(stop_playwright=True)
 
 
 async def goto(url: str, settings: Any, *, wait_until: str = "domcontentloaded") -> PageSummary:

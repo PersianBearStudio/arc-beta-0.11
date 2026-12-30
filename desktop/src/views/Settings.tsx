@@ -1,207 +1,493 @@
-import { useEffect, useState } from "react";
-import { Badge, Card, Field } from "../components/ui";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "../lib/api";
-import { actions, toast, useStore } from "../lib/store";
+import { actions, useStore } from "../lib/store";
 import { makeT } from "../lib/i18n";
+import { Icon } from "../components/ui";
 
-export function SettingsView() {
+/**
+ * Model control surface.
+ *
+ * Four things live here because they answer one question — "is my agent thinking
+ * with what I think it is?":
+ *
+ *   1. Profiles: a named intent (balanced, smart, fast, coding, private) that
+ *      rewrites the whole routing table in one click.
+ *   2. Per-role chains: which model leads reasoning, coding, fast and vision.
+ *   3. Reasoning effort: the setting that decides whether answers arrive at all.
+ *   4. Benchmark: proof, because this account carried 33 models of which a handful
+ *      ever responded.
+ */
+
+interface Profile {
+  id: string;
+  label: { en: string; fa: string };
+  summary: { en: string; fa: string };
+  icon: string;
+  needs_vision: boolean;
+  models: string[];
+  missing: string[];
+  available: boolean;
+  active: boolean;
+}
+
+interface CatalogModel {
+  ref: string;
+  id: string;
+  label: string;
+  quality: number;
+  context_window: number;
+  supports_vision: boolean;
+  roles: string[];
+}
+
+interface Catalog {
+  models: CatalogModel[];
+  roles: Record<string, string[]>;
+  role_names: string[];
+  efforts: string[];
+  default_effort: string;
+}
+
+interface BenchRow {
+  ref: string;
+  ok: boolean;
+  latency_ms: number;
+  sample?: string;
+  error?: string;
+  empty_answer?: boolean;
+}
+
+const PROFILE_GLYPH: Record<string, string> = {
+  balance: "◐",
+  brain: "◆",
+  bolt: "⚡",
+  code: "‹›",
+  shield: "◈",
+};
+
+const ROLE_KEYS: Record<string, { name: string; hint: string }> = {
+  reasoning: { name: "models.roleReasoning", hint: "models.roleReasoningHint" },
+  coding: { name: "models.roleCoding", hint: "models.roleCodingHint" },
+  fast: { name: "models.roleFast", hint: "models.roleFastHint" },
+  vision: { name: "models.roleVision", hint: "models.roleVisionHint" },
+};
+
+const EFFORT_KEYS: Record<string, string> = {
+  none: "models.effortNone",
+  low: "models.effortLow",
+  high: "models.effortHigh",
+};
+
+function shortRef(ref: string): string {
+  return ref.split("/").filter(Boolean).pop() ?? ref;
+}
+
+export function Settings({ onOpenSettings }: { onOpenSettings: () => void }) {
   const state = useStore();
   const t = makeT(state.lang);
-  const [settings, setSettings] = useState<any>(null);
-  const [loading, setLoading] = useState(true);
+  const fa = state.lang === "fa";
 
-  useEffect(() => {
-    api
-      .settings()
-      .then((value) => setSettings(value))
-      .catch((error) => toast("err", String(error?.message ?? error)))
-      .finally(() => setLoading(false));
+  const [profiles, setProfiles] = useState<Profile[]>([]);
+  const [active, setActive] = useState<string | null>(null);
+  const [catalog, setCatalog] = useState<Catalog | null>(null);
+  const [effort, setEffort] = useState("none");
+  const [busy, setBusy] = useState<string | null>(null);
+  const [bench, setBench] = useState<BenchRow[] | null>(null);
+  const [benchBusy, setBenchBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      const [profileBody, catalogBody] = await Promise.all([api.profiles(), api.modelCatalog()]);
+      setProfiles(profileBody.profiles ?? []);
+      setActive(profileBody.active ?? null);
+      setCatalog({
+        models: catalogBody.models ?? [],
+        roles: catalogBody.roles ?? {},
+        role_names: catalogBody.role_names ?? ["reasoning", "coding", "fast", "vision"],
+        efforts: catalogBody.efforts ?? ["none", "low", "high"],
+        default_effort: catalogBody.default_effort ?? "none",
+      });
+      setEffort(catalogBody.default_effort ?? "none");
+      setError(null);
+      setLoaded(true);
+    } catch (err) {
+      setError(String(err instanceof Error ? err.message : err));
+    }
   }, []);
 
-  const patch = (body: Record<string, unknown>) => {
-    void actions.patchSettings(body).then(() => {
-      api.settings().then(setSettings).catch(() => undefined);
-    });
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const choose = async (id: string) => {
+    setBusy(id);
+    try {
+      await api.applyProfile(id);
+      await load();
+    } catch (err) {
+      setError(String(err instanceof Error ? err.message : err));
+    } finally {
+      setBusy(null);
+    }
   };
 
-  if (loading || !settings) {
-    return (
-      <div className="view">
-        <Card><div className="empty">{t("common.loading")}</div></Card>
-      </div>
-    );
-  }
+  const setRole = async (role: string, ref: string, order: "lead" | "remove") => {
+    if (!catalog) return;
+    const current = catalog.roles[role] ?? [];
+    const next =
+      order === "lead"
+        ? [ref, ...current.filter((item) => item !== ref)]
+        : current.filter((item) => item !== ref);
+    setBusy(`role:${role}`);
+    try {
+      await api.setRole(role, next);
+      await load();
+    } catch (err) {
+      setError(String(err instanceof Error ? err.message : err));
+    } finally {
+      setBusy(null);
+    }
+  };
 
-  const loop = settings.loop ?? {};
-  const voice = settings.voice ?? {};
-  const browser = settings.browser ?? {};
-  const security = settings.security ?? {};
+  const changeEffort = async (level: string) => {
+    setBusy(`effort:${level}`);
+    try {
+      await api.setEffort(level);
+      setEffort(level);
+    } catch (err) {
+      setError(String(err instanceof Error ? err.message : err));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const runBenchmark = async () => {
+    setBenchBusy(true);
+    setError(null);
+    try {
+      const body = await api.benchmark();
+      setBench(body.results ?? []);
+    } catch (err) {
+      setError(String(err instanceof Error ? err.message : err));
+    } finally {
+      setBenchBusy(false);
+    }
+  };
+
+  const current = useMemo(() => profiles.find((p) => p.id === active), [profiles, active]);
+  const manualModels = useMemo(() => {
+    const refs = new Set<string>();
+    for (const role of catalog?.role_names ?? []) {
+      for (const ref of catalog?.roles?.[role] ?? []) refs.add(ref);
+    }
+    return [...refs];
+  }, [catalog]);
+  const workingCount = bench ? bench.filter((row) => row.ok).length : null;
+  const visionModels = useMemo(
+    () => (catalog?.models ?? []).filter((model) => model.supports_vision),
+    [catalog],
+  );
 
   return (
-    <div className="view">
-      <Card title="Runtime budget" sub="Ceilings that stop a mission running away. Enforced per mission.">
-        <div className="grid three">
-          <Field label={`max tool calls · ${loop.max_tool_calls}`}>
-            <input
-              type="range"
-              min={5}
-              max={300}
-              value={loop.max_tool_calls}
-              onChange={(event) => patch({ loop_max_tool_calls: Number(event.target.value) })}
-            />
-          </Field>
-          <Field label={`max cost · $${loop.max_cost_usd}`}>
-            <input
-              type="range"
-              min={0}
-              max={10}
-              step={0.1}
-              value={loop.max_cost_usd}
-              onChange={(event) => patch({ loop_max_cost_usd: Number(event.target.value) })}
-            />
-          </Field>
-          <Field label={`max wall clock · ${Math.round(loop.max_wall_clock_s / 60)} min`}>
-            <input
-              type="range"
-              min={60}
-              max={7200}
-              step={60}
-              value={loop.max_wall_clock_s}
-              onChange={(event) => patch({ loop_max_wall_clock_s: Number(event.target.value) })}
-            />
-          </Field>
+    <>
+      <header className="shell-bar">
+        <div className="shell-id">
+          <button
+            className="icon-btn back-arrow"
+            onClick={() => actions.setView("chat")}
+            title={t("models.back")}
+            aria-label={t("models.back")}
+          >
+            <Icon name="arrow" size={16} />
+          </button>
+          <span className="shell-title">{t("models.title")}</span>
         </div>
-        <div className="grid three" style={{ marginTop: 14 }}>
-          <Field label="plan iterations">
-            <input className="input" readOnly value={loop.max_iterations} />
-          </Field>
-          <Field label="max plan tasks">
-            <input className="input" readOnly value={loop.max_plan_tasks} />
-          </Field>
-          <Field label="max replans">
-            <input className="input" readOnly value={loop.max_replans} />
-          </Field>
+        <div className="shell-actions">
+          <button className="ghost-btn sm" onClick={() => void load()}>
+            {t("action.refresh")}
+          </button>
+          <button
+            className="icon-btn"
+            onClick={onOpenSettings}
+            title={t("home.settings")}
+            aria-label={t("home.settings")}
+          >
+            <Icon name="settings" size={16} />
+          </button>
         </div>
-      </Card>
+      </header>
 
-      <div className="grid two">
-        <Card title="Voice" sub="Speech behaviour. Enabled does not mean available — the doctor tells the truth.">
-          <div className="grid" style={{ gap: 12 }}>
-            <div className="row" style={{ justifyContent: "space-between" }}>
-              <span>voice enabled</span>
-              <button className={`btn sm ${voice.enabled ? "primary" : ""}`} onClick={() => patch({ voice_enabled: !voice.enabled })}>
-                {voice.enabled ? "on" : "off"}
-              </button>
+      <div className="page">
+        <header className="page-head">
+          <div>
+            <h1 className="page-title">{t("models.title")}</h1>
+            <p className="page-sub">{t("models.subtitle")}</p>
+          </div>
+        </header>
+
+        {error && <div className="shell-error page-error">{error}</div>}
+
+        {current && (
+          <section className="card">
+            <div className="card-head">
+              <div>
+                <div className="card-title">{t("models.activeProfile")}</div>
+                <div className="card-sub">{fa ? current.label.fa : current.label.en}</div>
+              </div>
+              <div className="card-actions">
+                <span className="badge ok">{t("models.active")}</span>
+              </div>
             </div>
-            <div className="row" style={{ justifyContent: "space-between" }}>
-              <span>continuous conversation</span>
-              <button className={`btn sm ${voice.continuous ? "primary" : ""}`} onClick={() => patch({ voice_continuous: !voice.continuous })}>
-                {voice.continuous ? "on" : "off"}
-              </button>
+            <div className="card-body">
+              <div className="chip-row">
+                {current.models.map((ref) => (
+                  <span key={ref} className="artifact-chip" title={ref}>
+                    {shortRef(ref)}
+                  </span>
+                ))}
+              </div>
             </div>
-            <div className="row" style={{ justifyContent: "space-between" }}>
-              <span>barge-in</span>
-              <button className={`btn sm ${voice.barge_in ? "primary" : ""}`} onClick={() => patch({ voice_barge_in: !voice.barge_in })}>
-                {voice.barge_in ? "on" : "off"}
-              </button>
+          </section>
+        )}
+
+        {!current && catalog && (
+          <section className="card">
+            <div className="card-head">
+              <div>
+                <div className="card-title">{t("models.activeProfile")}</div>
+                <div className="card-sub">{t("models.manual")}</div>
+              </div>
+              <div className="card-actions">
+                <span className="badge violet">{t("models.manualBadge")}</span>
+              </div>
             </div>
-            <Field label="wake word">
-              <input
-                className="input"
-                defaultValue={voice.wake_word}
-                onBlur={(event) => event.target.value !== voice.wake_word && patch({ voice_wake_word: event.target.value })}
-              />
-            </Field>
-            <Field label="language">
-              <input
-                className="input"
-                defaultValue={voice.language}
-                onBlur={(event) => event.target.value !== voice.language && patch({ voice_language: event.target.value })}
-              />
-            </Field>
-            <div className="row">
-              <Badge tone="dim">stt: {voice.stt_engine}</Badge>
-              <Badge tone="dim">tts: {voice.tts_engine}</Badge>
+            <div className="card-body">
+              <div className="chip-row">
+                {manualModels.map((ref) => (
+                  <span key={ref} className="artifact-chip" title={ref}>
+                    {shortRef(ref)}
+                  </span>
+                ))}
+              </div>
+            </div>
+          </section>
+        )}
+
+        <h2 className="section-title">{t("models.profiles")}</h2>
+        {!loaded && !error && <div className="page-loading">{t("common.loading")}</div>}
+        <div className="profile-grid">
+          {profiles.map((profile) => {
+            const isActive = profile.id === active;
+            const disabled = !profile.available || busy === profile.id;
+            return (
+              <button
+                key={profile.id}
+                className={`profile-card ${isActive ? "active" : ""} ${!profile.available ? "disabled" : ""}`}
+                onClick={() => void choose(profile.id)}
+                disabled={disabled || isActive}
+              >
+                <div className="profile-top">
+                  <span className="profile-glyph" aria-hidden="true">
+                    {PROFILE_GLYPH[profile.icon] ?? "◆"}
+                  </span>
+                  <span className="profile-name">{fa ? profile.label.fa : profile.label.en}</span>
+                  {isActive && <span className="badge ok">{t("models.on")}</span>}
+                  {profile.needs_vision && (
+                    <span className="badge violet" title={t("models.needsVision")}>
+                      👁
+                    </span>
+                  )}
+                  {busy === profile.id && <span className="spinner" />}
+                </div>
+                <p className="profile-summary">{fa ? profile.summary.fa : profile.summary.en}</p>
+                {!profile.available && (
+                  <p className="profile-missing">
+                    {t("models.notConfigured")}
+                    {profile.missing.map(shortRef).join("، ")}
+                  </p>
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        <h2 className="section-title">{t("models.modelPerRole")}</h2>
+        <section className="card">
+          <div className="card-body flush">
+            {(catalog?.role_names ?? []).map((role) => {
+              const keys = ROLE_KEYS[role];
+              const chain = catalog?.roles?.[role] ?? [];
+              const options = role === "vision" ? visionModels : catalog?.models ?? [];
+              return (
+                <div key={role} className="role-row">
+                  <div className="role-head">
+                    <span className="role-name">{keys ? t(keys.name) : role}</span>
+                    <span className="role-hint">{keys ? t(keys.hint) : ""}</span>
+                    {busy === `role:${role}` && <span className="spinner" />}
+                  </div>
+                  <div className="role-chain">
+                    {chain.length === 0 && <span className="role-empty">{t("models.none")}</span>}
+                    {chain.map((ref, index) => (
+                      <span key={ref} className={`role-chip ${index === 0 ? "lead" : ""}`} title={ref}>
+                        {index === 0 && <b aria-hidden="true">●</b>}
+                        {shortRef(ref)}
+                        <button
+                          className="role-remove"
+                          onClick={() => void setRole(role, ref, "remove")}
+                          aria-label={t("action.delete")}
+                          title={t("action.delete")}
+                        >
+                          ✕
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                  <select
+                    className="role-select"
+                    value=""
+                    onChange={(event) => {
+                      if (event.target.value) void setRole(role, event.target.value, "lead");
+                    }}
+                    title={t("models.addTitle")}
+                    aria-label={t("models.addTitle")}
+                  >
+                    <option value="">{t("models.addModel")}</option>
+                    {options
+                      .filter((model) => !chain.includes(model.ref))
+                      .map((model) => (
+                        <option key={model.ref} value={model.ref}>
+                          {model.label}
+                        </option>
+                      ))}
+                  </select>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+
+        <h2 className="section-title">{t("models.effort")}</h2>
+        <section className="card">
+          <div className="card-body">
+            <div className="sheet-row" style={{ borderBlockEnd: 0 }}>
+              <span>{t("models.effortLabel")}</span>
+              <div className="seg">
+                {(catalog?.efforts ?? ["none", "low", "high"]).map((level) => (
+                  <button
+                    key={level}
+                    className={effort === level ? "active" : ""}
+                    onClick={() => void changeEffort(level)}
+                    disabled={busy === `effort:${level}`}
+                  >
+                    {EFFORT_KEYS[level] ? t(EFFORT_KEYS[level]) : level}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <p className="sheet-note">{t("models.effortNote")}</p>
+          </div>
+        </section>
+
+        <h2 className="section-title">{t("models.health")}</h2>
+        <section className="card">
+          <div className="card-head">
+            <div>
+              <div className="card-title">{t("models.liveBench")}</div>
+              <div className="card-sub">
+                {bench
+                  ? t("models.benchResult")
+                      .replace("{n}", String(workingCount ?? 0))
+                      .replace("{total}", String(bench.length))
+                  : t("models.benchSub")}
+              </div>
+            </div>
+            <div className="card-actions">
+              <button className="solid-btn" onClick={() => void runBenchmark()} disabled={benchBusy}>
+                {benchBusy ? <span className="spinner" /> : t("models.benchRun")}
+              </button>
             </div>
           </div>
-        </Card>
-
-        <Card title="Behaviour" sub="Routing and browser posture.">
-          <div className="grid" style={{ gap: 12 }}>
-            <Field label="default role">
-              <select className="select" defaultValue={settings.default_role} onChange={(event) => patch({ default_role: event.target.value })}>
-                {["reasoning", "coding", "fast"].map((role) => (
-                  <option key={role} value={role}>{role}</option>
-                ))}
-              </select>
-            </Field>
-            <Field label="log level">
-              <select className="select" defaultValue={settings.log_level} onChange={(event) => patch({ log_level: event.target.value })}>
-                {["DEBUG", "INFO", "WARNING", "ERROR"].map((level) => (
-                  <option key={level} value={level}>{level}</option>
-                ))}
-              </select>
-            </Field>
-            <div className="row" style={{ justifyContent: "space-between" }}>
-              <span>browser headless</span>
-              <button className={`btn sm ${browser.headless ? "primary" : ""}`} onClick={() => patch({ browser_headless: !browser.headless })}>
-                {browser.headless ? "on" : "off"}
-              </button>
-            </div>
-            <div className="row" style={{ justifyContent: "space-between" }}>
-              <span>allow cloud vision upload</span>
-              <button
-                className={`btn sm ${settings.vision?.allow_cloud_upload ? "primary" : ""}`}
-                onClick={() => patch({ vision_allow_cloud_upload: !settings.vision?.allow_cloud_upload })}
-              >
-                {settings.vision?.allow_cloud_upload ? "on" : "off"}
-              </button>
-            </div>
-            <div className="hint">
-              When off, screenshots are never sent to a remote vision model; only a local endpoint may
-              receive pixels. Turn this on only if you accept that screen content leaves the machine.
-            </div>
-            <div className="row" style={{ justifyContent: "space-between" }}>
-              <span>auto-summarise sessions</span>
-              <button
-                className={`btn sm ${settings.memory?.auto_summarize ? "primary" : ""}`}
-                onClick={() => patch({ auto_summarize: !settings.memory?.auto_summarize })}
-              >
-                {settings.memory?.auto_summarize ? "on" : "off"}
-              </button>
-            </div>
-            <Badge tone={security.require_approval ? "ok" : "critical"}>
-              approvals {security.require_approval ? "required" : "relaxed"}
-            </Badge>
+          <div className="card-body flush">
+            {bench === null && (
+              <div className="empty">
+                <div className="empty-glyph" aria-hidden="true">
+                  <Icon name="activity" size={30} />
+                </div>
+                <div>{t("models.benchEmpty")}</div>
+              </div>
+            )}
+            {bench?.map((row) => (
+              <div key={row.ref} className="bench-row">
+                <span className={`bench-dot ${row.ok ? "ok" : "bad"}`} aria-hidden="true" />
+                <div className="bench-main">
+                  <div className="bench-name">{shortRef(row.ref)}</div>
+                  <div className="bench-meta">
+                    {row.ok ? row.sample : row.error}
+                    {row.empty_answer && t("models.emptyAnswer")}
+                  </div>
+                </div>
+                <span className="bench-time">{row.latency_ms} ms</span>
+              </div>
+            ))}
           </div>
-        </Card>
+        </section>
+
+        <h2 className="section-title">{t("models.prefs")}</h2>
+        <section className="card">
+          <div className="card-body">
+            <div className="sheet-row">
+              <span>{t("home.language")}</span>
+              <div className="seg">
+                <button className={state.lang === "fa" ? "active" : ""} onClick={() => actions.setLang("fa")}>
+                  فارسی
+                </button>
+                <button className={state.lang === "en" ? "active" : ""} onClick={() => actions.setLang("en")}>
+                  English
+                </button>
+              </div>
+            </div>
+            <div className="sheet-row">
+              <span>{t("home.spokenReplies")}</span>
+              <button
+                className={`switch ${state.speakReplies ? "on" : ""}`}
+                onClick={() => actions.setSpeakReplies(!state.speakReplies)}
+                aria-pressed={state.speakReplies}
+                aria-label={t("home.spokenReplies")}
+              >
+                <i />
+              </button>
+            </div>
+            <div className="sheet-row">
+              <span>{t("home.showReasoning")}</span>
+              <button
+                className={`switch ${state.showReasoning ? "on" : ""}`}
+                onClick={() => actions.setShowReasoning(!state.showReasoning)}
+                aria-pressed={state.showReasoning}
+                aria-label={t("home.showReasoning")}
+              >
+                <i />
+              </button>
+            </div>
+            <div className="sheet-row">
+              <span>{t("home.vision")}</span>
+              <button
+                className={`switch ${state.appSettings?.vision?.allow_cloud_upload ? "on" : ""}`}
+                onClick={() =>
+                  void actions.patchSettings({
+                    vision_allow_cloud_upload: !state.appSettings?.vision?.allow_cloud_upload,
+                  })
+                }
+                aria-label={t("home.vision")}
+              >
+                <i />
+              </button>
+            </div>
+            <p className="sheet-note">{t("home.visionNote")}</p>
+          </div>
+        </section>
       </div>
-
-      <Card title="Security policy — read only" sub="Deliberately not editable from the UI or by the agent.">
-        <div className="row">
-          <Badge tone="high">threshold: {security.approval_threshold}</Badge>
-          <Badge tone="dim">shell: {security.allow_shell ? "allowed" : "blocked"}</Badge>
-          <Badge tone="dim">browser: {security.allow_browser ? "allowed" : "blocked"}</Badge>
-          <Badge tone="dim">network: {security.allow_network ? "allowed" : "blocked"}</Badge>
-          <Badge tone={security.allow_registry ? "warn" : "ok"}>registry: {security.allow_registry ? "allowed" : "blocked"}</Badge>
-          <Badge tone={security.allow_self_modification ? "critical" : "ok"}>
-            self-modification: {security.allow_self_modification ? "allowed" : "blocked"}
-          </Badge>
-        </div>
-        <p className="hint" style={{ marginTop: 12 }}>
-          Change policy by editing <code>config/arc.toml</code> and restarting. That friction is intentional:
-          an autonomous agent must not be able to grant itself new powers.
-        </p>
-      </Card>
-
-      <Card title="Paths" sub="Where state lives.">
-        <div className="kv">
-          <dt>data directory</dt><dd className="mono">{settings.data_dir}</dd>
-          <dt>configuration</dt><dd className="mono">{settings.config_dir}</dd>
-          <dt>API</dt><dd className="mono">http://{settings.host}:{settings.port}</dd>
-          <dt>sandbox roots</dt><dd className="mono">{state.policy?.sandbox_roots?.join("  ·  ") ?? "—"}</dd>
-        </div>
-      </Card>
-    </div>
+    </>
   );
 }
