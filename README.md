@@ -237,6 +237,8 @@ curl -fsSL https://raw.githubusercontent.com/PersianBearStudio/arc-beta-0.11/mai
 cd ~/arc && ./scripts/start-server.sh
 ```
 
+The macOS installer builds the native core from source and downloads the encrypted built-in endpoint module (`arc-builtin-key.py` → `arc/_builtin_key.py`); the core loads it at startup, so A.R.C works out of the box there too.
+
 #### Desktop shell (optional)
 
 ```powershell
@@ -598,6 +600,8 @@ xcode-select --install    # ابزارهای خط فرمان Xcode (cc، git)
 curl -fsSL https://raw.githubusercontent.com/PersianBearStudio/arc-beta-0.11/main/scripts/install.sh | bash
 cd ~/arc && ./scripts/start-server.sh
 ```
+
+نصب‌کننده‌ی مک هسته را از سورس می‌سازد و ماژول endpoint داخلی رمزشده را دانلود می‌کند (`arc-builtin-key.py` → `arc/_builtin_key.py`)؛ هسته آن را در استارتاپ می‌خواند، پس روی مک هم A.R.C بدون تنظیم کار می‌کند.
 
 #### پوسته‌ی دسکتاپ (اختیاری)
 

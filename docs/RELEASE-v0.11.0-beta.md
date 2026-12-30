@@ -23,12 +23,12 @@
 
 | Package | Size | SHA-256 |
 | --- | --- | --- |
-| [`arc-core-windows-x64.exe`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-core-windows-x64.exe) — prebuilt native core for Windows | 8.6 MB | `4ee35ad8…ffb19d41` |
-| [`arc-core-linux-x64`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-core-linux-x64) — prebuilt native core for Linux x86-64 (glibc ≥ 2.31) | 7.6 MB | `65e2c618…14b4a107` |
+| [`arc-core-windows-x64.exe`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-core-windows-x64.exe) — prebuilt native core for Windows | 8.6 MB | `a0131759…6692cd72` |
+| [`arc-core-linux-x64`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-core-linux-x64) — prebuilt native core for Linux x86-64 (glibc ≥ 2.31) | 7.7 MB | `acd5e273…fab25e8f` |
 | [`install.ps1`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/install.ps1) — Windows one-command installer | 6 KB | `573835d3…3ccce04c` |
 | [`install.sh`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/install.sh) — Linux / macOS one-command installer | 13 KB | `e987ebac…9f6cbc92` |
-| [`arc-beta-0.11-source.tar.gz`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-beta-0.11-source.tar.gz) — full source + prebuilt UI | 2.3 MB | `26899f19…72ebb6e3` |
-| [`arc-beta-0.11-source.zip`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-beta-0.11-source.zip) — full source + prebuilt UI | 2.4 MB | `4ff048da…094296e6` |
+| [`arc-beta-0.11-source.tar.gz`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-beta-0.11-source.tar.gz) — full source + prebuilt UI | 2.3 MB | `1428b98a…78d38fe1` |
+| [`arc-beta-0.11-source.zip`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-beta-0.11-source.zip) — full source + prebuilt UI | 2.4 MB | `6b88fba0…06dc731f` |
 | [`arc_kernel-0.11.0b1-py3-none-any.whl`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc_kernel-0.11.0b1-py3-none-any.whl) — Python kernel wheel | 347 KB | `3bcf1e23…5c605476` |
 | [`arc-builtin-key.py`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-builtin-key.py) — encrypted built-in endpoint for the Python fallback (fetched automatically by the installers) | 1 KB | `40417fd2…b4b07612` |
 
@@ -36,11 +36,11 @@
 <summary>Full checksums</summary>
 
 ```text
-26899f19922d87e658a2461b5f2439b01b4a4ce6b7fad27f14821e6272ebb6e3  arc-beta-0.11-source.tar.gz
-4ff048da1734fb7b3e705b09a0b04c2edc9df940b4807f599917a28c094296e6  arc-beta-0.11-source.zip
+1428b98ac324e848b1631a16a7a684ce3bdedc4ef7ab42b3cce3fa2d78d38fe1  arc-beta-0.11-source.tar.gz
+6b88fba0f9039e302b8581776b1ca7572e09f89508d8106a79addb5c06dc731f  arc-beta-0.11-source.zip
 40417fd20e10a03378e1c01d968dc2a26b5bac28f59b32093a9aa72ab4b07612  arc-builtin-key.py
-65e2c6188e35ccb8890fb60e4f3d854b551d181b52f2a6f69d8dc3f814b4a107  arc-core-linux-x64
-4ee35ad8efa770b361a8186f28ad19c45478b2893081f3a8b65f2043ffb19d41  arc-core-windows-x64.exe
+acd5e2730288861032e5879b02610fcd62d625ffe861aa6abcca6f24fab25e8f  arc-core-linux-x64
+a013175941a8e08775db7b5b95df1f1908c0c1519914c3525c905c426692cd72  arc-core-windows-x64.exe
 3bcf1e23cab6c36876d5ee99804ca266f8966657dfbbc948e4b11d605c605476  arc_kernel-0.11.0b1-py3-none-any.whl
 573835d3f405b0b5f0c95b50bc2a2be490605728bd16bfafbe75db983ccce04c  install.ps1
 e987ebac162cbf7cf88251b616e80359a01cdec1a0661cddf34dd5bf9f6cbc92  install.sh
@@ -76,7 +76,7 @@ irm https://raw.githubusercontent.com/PersianBearStudio/arc-beta-0.11/main/scrip
 cd $HOME\arc; .\scripts\start-server.ps1
 ```
 
-**macOS** — `xcode-select --install`, then the same `install.sh` one-liner (builds the core from source with Rust; `brew install portaudio` for audio).
+**macOS** — `xcode-select --install`, then the same `install.sh` one-liner (builds the core from source with Rust and fetches the encrypted built-in endpoint module, so it works out of the box; `brew install portaudio` for audio).
 
 Then open **http://127.0.0.1:8760/ui/** — the official build is ready to chat with the built-in NVIDIA NIM endpoint. Your own key is optional (`NVIDIA_API_KEY` in `.env`, or `arc secrets set nvidia` on Windows).
 
@@ -110,12 +110,12 @@ Then open **http://127.0.0.1:8760/ui/** — the official build is ready to chat 
 
 | بسته | حجم | SHA-256 |
 | --- | --- | --- |
-| [`arc-core-windows-x64.exe`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-core-windows-x64.exe) | 8.6 MB | `4ee35ad8…ffb19d41` |
-| [`arc-core-linux-x64`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-core-linux-x64) | 7.6 MB | `65e2c618…14b4a107` |
+| [`arc-core-windows-x64.exe`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-core-windows-x64.exe) | 8.6 MB | `a0131759…6692cd72` |
+| [`arc-core-linux-x64`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-core-linux-x64) | 7.7 MB | `acd5e273…fab25e8f` |
 | [`install.ps1`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/install.ps1) | 6 KB | `573835d3…3ccce04c` |
 | [`install.sh`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/install.sh) | 13 KB | `e987ebac…9f6cbc92` |
-| [`arc-beta-0.11-source.tar.gz`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-beta-0.11-source.tar.gz) | 2.3 MB | `26899f19…72ebb6e3` |
-| [`arc-beta-0.11-source.zip`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-beta-0.11-source.zip) | 2.4 MB | `4ff048da…094296e6` |
+| [`arc-beta-0.11-source.tar.gz`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-beta-0.11-source.tar.gz) | 2.3 MB | `1428b98a…78d38fe1` |
+| [`arc-beta-0.11-source.zip`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-beta-0.11-source.zip) | 2.4 MB | `6b88fba0…06dc731f` |
 | [`arc_kernel-0.11.0b1-py3-none-any.whl`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc_kernel-0.11.0b1-py3-none-any.whl) | 347 KB | `3bcf1e23…5c605476` |
 | [`arc-builtin-key.py`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-builtin-key.py) | 1 KB | `40417fd2…b4b07612` |
 
@@ -123,11 +123,11 @@ Then open **http://127.0.0.1:8760/ui/** — the official build is ready to chat 
 <summary>چک‌سام کامل</summary>
 
 ```text
-26899f19922d87e658a2461b5f2439b01b4a4ce6b7fad27f14821e6272ebb6e3  arc-beta-0.11-source.tar.gz
-4ff048da1734fb7b3e705b09a0b04c2edc9df940b4807f599917a28c094296e6  arc-beta-0.11-source.zip
+1428b98ac324e848b1631a16a7a684ce3bdedc4ef7ab42b3cce3fa2d78d38fe1  arc-beta-0.11-source.tar.gz
+6b88fba0f9039e302b8581776b1ca7572e09f89508d8106a79addb5c06dc731f  arc-beta-0.11-source.zip
 40417fd20e10a03378e1c01d968dc2a26b5bac28f59b32093a9aa72ab4b07612  arc-builtin-key.py
-65e2c6188e35ccb8890fb60e4f3d854b551d181b52f2a6f69d8dc3f814b4a107  arc-core-linux-x64
-4ee35ad8efa770b361a8186f28ad19c45478b2893081f3a8b65f2043ffb19d41  arc-core-windows-x64.exe
+acd5e2730288861032e5879b02610fcd62d625ffe861aa6abcca6f24fab25e8f  arc-core-linux-x64
+a013175941a8e08775db7b5b95df1f1908c0c1519914c3525c905c426692cd72  arc-core-windows-x64.exe
 3bcf1e23cab6c36876d5ee99804ca266f8966657dfbbc948e4b11d605c605476  arc_kernel-0.11.0b1-py3-none-any.whl
 573835d3f405b0b5f0c95b50bc2a2be490605728bd16bfafbe75db983ccce04c  install.ps1
 e987ebac162cbf7cf88251b616e80359a01cdec1a0661cddf34dd5bf9f6cbc92  install.sh
@@ -163,7 +163,7 @@ irm https://raw.githubusercontent.com/PersianBearStudio/arc-beta-0.11/main/scrip
 cd $HOME\arc; .\scripts\start-server.ps1
 ```
 
-**مک** — `xcode-select --install` و سپس همان دستور `install.sh` (هسته با Rust از سورس ساخته می‌شود؛ برای صدا `brew install portaudio`).
+**مک** — `xcode-select --install` و سپس همان دستور `install.sh` (هسته با Rust از سورس ساخته می‌شود و ماژول endpoint داخلی رمزشده هم دانلود می‌شود، پس بدون تنظیم کار می‌کند؛ برای صدا `brew install portaudio`).
 
 سپس **http://127.0.0.1:8760/ui/** را باز کنید — نسخه‌ی رسمی با endpoint داخلی NVIDIA NIM آماده‌ی چت است. کلید خودتان اختیاری است (`NVIDIA_API_KEY` در `.env` یا `arc secrets set nvidia` در ویندوز).
 
