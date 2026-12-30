@@ -146,6 +146,8 @@ export const api = {
   approvals: (status = "pending") => request<any>(`/security/approvals${qs({ status })}`),
   decideApproval: (id: string, granted: boolean, reason = "") =>
     request<any>(`/security/approvals/${id}`, { method: "POST", body: JSON.stringify({ granted, reason }) }),
+  answerQuestion: (id: string, answers: string[]) =>
+    request<any>(`/questions/${id}/answer`, { method: "POST", body: JSON.stringify({ answers }) }),
   auditLog: (limit = 100) => request<any>(`/security/audit${qs({ limit })}`),
 
   // projects

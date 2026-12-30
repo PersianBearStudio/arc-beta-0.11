@@ -327,3 +327,24 @@ export interface Trace {
   verdict?: { kind?: string; reason?: string; evidence?: string[] };
   intent?: { kind?: string; goal?: string };
 }
+
+export interface QuestionOption {
+  label: string;
+  description?: string;
+}
+
+export interface QuestionItem {
+  header?: string;
+  question: string;
+  options?: QuestionOption[];
+  multiple?: boolean;
+}
+
+export interface QuestionRequest {
+  id: string;
+  questions: QuestionItem[];
+  session_id?: string | null;
+  mission_id?: string | null;
+  requested_at: number;
+  expires_at?: number | null;
+}

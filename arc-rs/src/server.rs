@@ -99,6 +99,9 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/api/security/policy", get(security_policy))
         .route("/api/security/approvals", get(list_approvals))
         .route("/api/security/approvals/{approval_id}", post(decide_approval))
+        .route("/api/questions/pending", get(list_questions))
+        .route("/api/questions/{question_id}/answer", post(answer_question))
+        .route("/api/sessions/{session_id}/todos", get(session_todos))
         .route("/api/security/audit", get(audit_log))
         .route("/api/models", get(list_models))
         .route("/api/models/routing", get(models_routing))
@@ -455,7 +458,7 @@ async fn chat(State(state): State<Arc<AppState>>, Json(body): Json<Value>) -> Re
         let state2 = state.clone();
         let session_id = session.id.clone();
         tokio::spawn(async move {
-            let outcome = agent::run_turn(state2, session_id, text, attachments, cwd).await;
+            let outcome = agent::run_turn(state2, session_id, text, attachments, cwd, 0).await;
             let _ = tx.send(outcome);
         });
         match tokio::time::timeout(Duration::from_secs_f64(timeout_s), rx).await {
@@ -470,7 +473,7 @@ async fn chat(State(state): State<Arc<AppState>>, Json(body): Json<Value>) -> Re
         let state2 = state.clone();
         let session_id = session.id.clone();
         tokio::spawn(async move {
-            agent::run_turn(state2, session_id, text, attachments, cwd).await;
+            agent::run_turn(state2, session_id, text, attachments, cwd, 0).await;
         });
         ok_json(json!({
             "accepted": true,
@@ -894,6 +897,42 @@ async fn decide_approval(
         Some(decision) => ok_json(decision),
         None => err_json(StatusCode::NOT_FOUND, "unknown or already decided approval"),
     }
+}
+
+async fn list_questions(State(state): State<Arc<AppState>>) -> Response {
+    ok_json(json!({ "pending": state.questions.pending_list() }))
+}
+
+async fn answer_question(
+    State(state): State<Arc<AppState>>,
+    AxumPath(question_id): AxumPath<String>,
+    Json(body): Json<Value>,
+) -> Response {
+    let answers = body
+        .get("answers")
+        .cloned()
+        .or_else(|| body.get("answer").cloned())
+        .unwrap_or(Value::Null);
+    if answers.is_null() {
+        return err_json(StatusCode::BAD_REQUEST, "answers is required");
+    }
+    match state.questions.answer(&state.bus, &question_id, answers) {
+        Some(payload) => ok_json(payload),
+        None => err_json(StatusCode::NOT_FOUND, "unknown or already answered question"),
+    }
+}
+
+async fn session_todos(
+    State(state): State<Arc<AppState>>,
+    AxumPath(session_id): AxumPath<String>,
+) -> Response {
+    let todos = state
+        .todos
+        .lock()
+        .ok()
+        .and_then(|map| map.get(&session_id).cloned())
+        .unwrap_or_default();
+    ok_json(json!({ "session_id": session_id, "todos": todos }))
 }
 
 async fn audit_log(State(state): State<Arc<AppState>>, Query(query): Params) -> Response {

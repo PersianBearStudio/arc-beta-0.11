@@ -13,6 +13,7 @@ import type {
   Note,
   PolicyAudit,
   Project,
+  QuestionRequest,
   RecallHit,
   Session,
   StreamEvent,
@@ -79,6 +80,7 @@ export interface AppState {
 
   policy: PolicyAudit | null;
   approvals: Approval[];
+  questions: QuestionRequest[];
   auditLog: any[];
 
   projects: Project[];
@@ -143,6 +145,7 @@ const initialState: AppState = {
   cursor: null,
   policy: null,
   approvals: [],
+  questions: [],
   auditLog: [],
   projects: [],
   reports: null,
@@ -931,6 +934,15 @@ export const actions = {
     }
   },
 
+  async answerQuestion(id: string, answers: string[]) {
+    try {
+      await api.answerQuestion(id, answers);
+      commit((current) => ({ questions: current.questions.filter((question) => question.id !== id) }));
+    } catch (error) {
+      toast("err", describeError(error));
+    }
+  },
+
   // -- projects ------------------------------------------------------------
 
   async loadProjects() {
@@ -1420,6 +1432,31 @@ export function applyEvent(event: StreamEvent) {
     }
     case "approval.decided": {
       commit((current) => ({ approvals: current.approvals.filter((item) => item.id !== data.id) }));
+      break;
+    }
+    case "question.requested": {
+      const question = data as unknown as QuestionRequest;
+      if (!question?.id || !Array.isArray(question.questions)) break;
+      commit((current) => ({
+        questions: current.questions.some((item) => item.id === question.id)
+          ? current.questions
+          : [...current.questions, question],
+      }));
+      toast("info", state.lang === "fa" ? "A.R.C سؤالی دارد" : "A.R.C has a question");
+      pushActivity({ kind: "approval", title: question.questions[0]?.header || "question", detail: question.questions[0]?.question || "" });
+      break;
+    }
+    case "question.answered": {
+      commit((current) => ({ questions: current.questions.filter((item) => item.id !== data.id) }));
+      break;
+    }
+    case "session.renamed": {
+      const sessionId = String(data.session_id || "");
+      const title = String(data.title || "");
+      if (!sessionId || !title) break;
+      commit((current) => ({
+        sessions: current.sessions.map((session) => (session.id === sessionId ? { ...session, title } : session)),
+      }));
       break;
     }
     case "assistant.message": {
