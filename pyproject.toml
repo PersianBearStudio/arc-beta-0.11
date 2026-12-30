@@ -8,7 +8,7 @@ version = "0.11.0b1"
 description = "A.R.C - Autonomous Reasoning Core: a local-first autonomous AI desktop agent for Windows 11"
 requires-python = ">=3.11"
 readme = "README.md"
-license = { text = "Proprietary" }
+license = "LicenseRef-Proprietary"
 authors = [{ name = "A.R.C Project" }]
 
 dependencies = [
