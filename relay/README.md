@@ -1,0 +1,195 @@
+# A.R.C relay — share your model key without exposing it
+
+A key that ships inside an app (or a public repo) is not a secret. Anyone can read it out of the
+binary, the config file, or the traffic — obfuscating or encrypting it in the client only slows
+them down, because the client must be able to decrypt it to use it.
+
+The only safe way to let other people use **your** model key from **your** app is to keep the key on
+a server you control and let the app talk to that server instead:
+
+```mermaid
+flowchart LR
+    APP["A.R.C app (any user)<br/>holds: relay URL + public client token"] -->|"Authorization: Bearer &lt;client token&gt;"| RELAY["A.R.C relay<br/>holds: NVIDIA_API_KEY (secret)<br/>rate limits per IP + per day"]
+    RELAY -->|"Authorization: Bearer &lt;NVIDIA_API_KEY&gt;"| NIM["NVIDIA NIM<br/>integrate.api.nvidia.com/v1"]
+```
+
+- **The real key never leaves the relay.** The public repository, the release binaries and the
+  installer only ever contain the relay URL and a *public client token*.
+- **The client token is revocable.** Change `ARC_CLIENT_TOKEN` on the relay, re-run
+  `scripts/configure_relay.py` with the new token, commit, done — the old token stops working.
+- **The relay is rate-limited** per IP per minute, per IP per day and globally per day, so one
+  person cannot burn the whole budget.
+- **A.R.C works with zero configuration for downloaders.** `config/arc.toml` routes `nvidia/…` first
+  (for anyone who brings their own `NVIDIA_API_KEY`) and `arc/…` second (the relay, used by everyone
+  else automatically — providers without a key are skipped).
+
+## What is secret and what is public
+
+| Value | Where it lives | Public? |
+| --- | --- | --- |
+| `NVIDIA_API_KEY` (`nvapi-…`) | relay secret / your `.env` (git-ignored) | **never** |
+| `ARC_CLIENT_TOKEN` (e.g. `arc_pub_…`) | relay secret + `config/arc.toml` (`api_key` of the `arc` provider) | public app token, revocable |
+| Relay URL | `config/arc.toml` (`base_url` of the `arc` provider) | public |
+
+## Option A — Cloudflare Workers (free, recommended)
+
+No server to maintain; the free plan allows 100,000 requests/day and streams SSE natively.
+
+```bash
+cd relay/cloudflare
+npx wrangler login
+npx wrangler kv namespace create ARC_KV     # copy the id into wrangler.toml (uncomment the [[kv_namespaces]] block)
+npx wrangler secret put NVIDIA_API_KEY      # paste your real nvapi-... key (never committed)
+npx wrangler secret put ARC_CLIENT_TOKEN    # paste a random token: openssl rand -hex 16  (or: arc_pub_ + random)
+npx wrangler deploy                         # prints https://arc-relay.<your-subdomain>.workers.dev
+```
+
+Then, from the repository root:
+
+```bash
+python scripts/configure_relay.py --url https://arc-relay.<your-subdomain>.workers.dev --token <the same ARC_CLIENT_TOKEN>
+git add config/arc.toml
+git commit -m "config: route through the A.R.C relay"
+git push
+```
+
+Tune the limits in `relay/cloudflare/wrangler.toml` → `[vars]` (`RATE_PER_MIN`, `DAILY_PER_IP`,
+`DAILY_GLOBAL`). Without the KV binding the relay still checks the token, it just skips the limits.
+
+## Option B — your own server (Docker)
+
+```bash
+docker build -t arc-relay relay/
+docker run -d --name arc-relay --restart unless-stopped -p 8787:8787 \
+  -e NVIDIA_API_KEY=nvapi-... \
+  -e ARC_CLIENT_TOKEN=arc_pub_... \
+  -e ARC_RATE_PER_MIN=20 -e ARC_DAILY_PER_IP=200 -e ARC_DAILY_GLOBAL=2000 \
+  arc-relay
+```
+
+Without Docker:
+
+```bash
+NVIDIA_API_KEY=nvapi-... ARC_CLIENT_TOKEN=arc_pub_... python relay/server.py   # port 8787
+```
+
+Put it behind HTTPS (Caddy, nginx + certbot, Cloudflare Tunnel, …) — the app must talk to
+`https://your-host/...`. Then run `scripts/configure_relay.py --url https://your-host --token arc_pub_...`
+and commit `config/arc.toml`.
+
+Environment variables for `relay/server.py`:
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `NVIDIA_API_KEY` | — | upstream key (required; never sent to clients) |
+| `ARC_CLIENT_TOKEN` | — | token the app must present (required) |
+| `ARC_UPSTREAM` | `https://integrate.api.nvidia.com/v1` | upstream OpenAI-compatible base URL |
+| `ARC_PORT` | `8787` | port for `python relay/server.py` |
+| `ARC_RATE_PER_MIN` | `20` | requests per IP per minute |
+| `ARC_DAILY_PER_IP` | `200` | requests per IP per day |
+| `ARC_DAILY_GLOBAL` | `2000` | requests across all IPs per day |
+
+## Verify
+
+```bash
+# health (no auth needed, leaks nothing)
+curl -s https://arc-relay.<you>.workers.dev/health
+# -> {"ok":true,"service":"arc-relay","upstream":"nvidia-nim","configured":true}
+
+# without the token -> 401
+curl -s -o /dev/null -w '%{http_code}\n' -X POST https://arc-relay.<you>.workers.dev/v1/chat/completions -d '{}'
+
+# with the token -> streams SSE from NVIDIA
+curl -N https://arc-relay.<you>.workers.dev/v1/chat/completions \
+  -H "Authorization: Bearer <ARC_CLIENT_TOKEN>" -H "Content-Type: application/json" \
+  -d '{"model":"nvidia/nemotron-3.5-lightning-30b-a3b","stream":true,"max_tokens":40,
+       "messages":[{"role":"user","content":"say hello in one word"}]}'
+```
+
+## How A.R.C uses it
+
+`scripts/configure_relay.py` writes an `arc` provider (a clone of the `nvidia` provider's model
+table with `kind = "openai"`, the relay `base_url` and the client token) into `config/arc.toml`
+and appends `arc/…` entries to `[routing]`. The Rust core and the Python kernel both read
+`config/arc.toml`; each tries routing candidates in order and skips providers with no key, so:
+
+- a user **with** `NVIDIA_API_KEY` in `.env` (or a `[routing]` override in `config/arc.local.toml`)
+  talks to NVIDIA directly;
+- everyone else falls through to the relay automatically.
+
+## Rotate or revoke the client token
+
+```bash
+# Cloudflare
+npx wrangler secret put ARC_CLIENT_TOKEN      # enter the new token
+# self-hosted: change ARC_CLIENT_TOKEN in the container env and restart
+python scripts/configure_relay.py --url <relay> --token <new token>
+git add config/arc.toml && git commit -m "config: rotate relay token" && git push
+```
+
+---
+
+<div dir="rtl" align="right">
+
+## 🇮🇷 رله‌ی A.R.C — اشتراک کلید مدل بدون افشای آن
+
+کلیدی که داخل اپ (یا ریپوی عمومی) قرار بگیرد دیگر «رمز» نیست: هر کسی می‌تواند آن را از باینری،
+فایل کانفیگ یا ترافیک شبکه بیرون بکشد. رمزنگاری یا obfuscation در سمت کلاینت فقط کار را سخت‌تر
+می‌کند، چون خود اپ باید بتواند آن را باز کند.
+
+تنها راه امن برای اینکه دیگران از **کلید مدل شما** در **اپ شما** استفاده کنند این است که کلید روی
+سروری باشد که خودتان کنترل می‌کنید و اپ به‌جای NVIDIA با آن سرور حرف بزند:
+
+- **کلید واقعی (`NVIDIA_API_KEY`) هیچ‌وقت از رله بیرون نمی‌رود.** ریپوی عمومی، فایل‌های ریلیز و
+  نصب‌کننده فقط آدرس رله و یک **توکن عمومی کلاینت** را دارند.
+- **توکن کلاینت قابل ابطال است:** با عوض کردن `ARC_CLIENT_TOKEN` روی رله و اجرای دوباره‌ی
+  `scripts/configure_relay.py` توکن قبلی از کار می‌افتد.
+- **رله محدودیت نرخ دارد:** برای هر IP در دقیقه، برای هر IP در روز و سقف کلی روزانه، تا یک نفر
+  نتواند کل بودجه را مصرف کند.
+- **برای کاربران عادی بدون تنظیمات کار می‌کند:** `config/arc.toml` اول `nvidia/…` را امتحان
+  می‌کند (برای کسی که کلید خودش را در `.env` دارد) و بعد `arc/…` (رله) را؛ ارائه‌دهنده‌ای که کلید
+  ندارد خودکار رد می‌شود.
+
+### راه‌اندازی با Cloudflare Workers (رایگان، پیشنهادی)
+
+```bash
+cd relay/cloudflare
+npx wrangler login
+npx wrangler kv namespace create ARC_KV     # شناسه را در wrangler.toml بگذارید (بخش [[kv_namespaces]] را از کامنت دربیاورید)
+npx wrangler secret put NVIDIA_API_KEY      # کلید واقعی nvapi-... (هیچ‌وقت commit نمی‌شود)
+npx wrangler secret put ARC_CLIENT_TOKEN    # یک توکن تصادفی، مثلاً: openssl rand -hex 16
+npx wrangler deploy                         # آدرس https://arc-relay.<subdomain>.workers.dev چاپ می‌شود
+```
+
+سپس در ریشه‌ی ریپو:
+
+```bash
+python scripts/configure_relay.py --url https://arc-relay.<subdomain>.workers.dev --token <همان ARC_CLIENT_TOKEN>
+git add config/arc.toml && git commit -m "config: route through the A.R.C relay" && git push
+```
+
+### راه‌اندازی روی سرور خودتان (Docker)
+
+```bash
+docker build -t arc-relay relay/
+docker run -d --name arc-relay --restart unless-stopped -p 8787:8787 \
+  -e NVIDIA_API_KEY=nvapi-... -e ARC_CLIENT_TOKEN=arc_pub_... arc-relay
+```
+
+یا بدون داکر: `NVIDIA_API_KEY=nvapi-... ARC_CLIENT_TOKEN=arc_pub_... python relay/server.py`
+(پورت ۸۷۸۷). حتماً پشت HTTPS قرارش دهید (Caddy، nginx، Cloudflare Tunnel و…).
+
+### تست سریع
+
+```bash
+curl -s https://arc-relay.<you>.workers.dev/health
+# بدون توکن -> 401
+curl -s -o /dev/null -w '%{http_code}\n' -X POST https://arc-relay.<you>.workers.dev/v1/chat/completions -d '{}'
+# با توکن -> پاسخ استریم SSE از NVIDIA
+curl -N https://arc-relay.<you>.workers.dev/v1/chat/completions \
+  -H "Authorization: Bearer <ARC_CLIENT_TOKEN>" -H "Content-Type: application/json" \
+  -d '{"model":"nvidia/nemotron-3.5-lightning-30b-a3b","stream":true,"max_tokens":40,
+       "messages":[{"role":"user","content":"say hello in one word"}]}'
+```
+
+</div>

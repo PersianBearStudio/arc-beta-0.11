@@ -1,0 +1,28 @@
+# A.R.C relay on Cloudflare Workers (free tier is enough for a personal relay).
+#
+# Deploy:
+#   cd relay/cloudflare
+#   npx wrangler login
+#   npx wrangler kv namespace create ARC_KV     # then uncomment the block below and paste the id
+#   npx wrangler secret put NVIDIA_API_KEY      # paste your nvapi-... key (never stored in this repo)
+#   npx wrangler secret put ARC_CLIENT_TOKEN    # paste a random app token, e.g. `openssl rand -hex 16`
+#   npx wrangler deploy
+#
+# Then point the app at it from the repo root:
+#   python scripts/configure_relay.py --url https://arc-relay.<your-subdomain>.workers.dev --token <same client token>
+
+name = "arc-relay"
+main = "worker.js"
+compatibility_date = "2026-01-01"
+workers_dev = true
+
+[vars]
+UPSTREAM = "https://integrate.api.nvidia.com/v1"
+RATE_PER_MIN = "20"
+DAILY_PER_IP = "200"
+DAILY_GLOBAL = "2000"
+
+# Rate limiting uses Workers KV. Create the namespace, then uncomment and paste its id:
+# [[kv_namespaces]]
+# binding = "ARC_KV"
+# id = "REPLACE_WITH_THE_KV_NAMESPACE_ID"

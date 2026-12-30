@@ -280,6 +280,20 @@ vision    = ["nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"]
 
 `reasoning_effort = "high"` on a model is what makes it stream its thinking live — with `"none"` the same model answers instantly but sends no `reasoning_content`, and the Thinking panel has nothing to show.
 
+#### Shared relay — let everyone use your key without exposing it
+
+Never commit `NVIDIA_API_KEY` to the repo or bake it into the app: anything shipped to a client can be read out of it. Instead, A.R.C ships a tiny **relay** (`relay/`) that keeps the real key on a server you control and gives the app only a public, revocable client token:
+
+```mermaid
+flowchart LR
+    APP["A.R.C app (any user)<br/>relay URL + public client token"] -->|"Bearer client token"| RELAY["A.R.C relay<br/>NVIDIA_API_KEY (secret)<br/>rate limits per IP + per day"]
+    RELAY -->|"Bearer NVIDIA_API_KEY"| NIM["NVIDIA NIM"]
+```
+
+- Deploy it on **Cloudflare Workers** (free) or your own server with Docker — see [`relay/README.md`](relay/README.md) for the exact commands.
+- Point the app at it: `python scripts/configure_relay.py --url https://arc-relay.<you>.workers.dev --token <client-token>` and commit `config/arc.toml`. It adds an `arc` provider and appends it to `[routing]` as a fallback.
+- Anyone who brings their own `NVIDIA_API_KEY` keeps talking to NVIDIA directly; everyone else automatically falls through to the relay (providers without a key are skipped).
+
 ### The 42 tools
 
 | Group | Tools |
@@ -367,7 +381,8 @@ desktop/             React 18 + TypeScript + Vite UI and Tauri 2 shell
   src/views/           Home, Settings, …
   src/polish.css       the "Liquid Obsidian" theme + motion
 config/              arc.toml (defaults) · arc.local.toml (per-machine, ignored)
-scripts/             install · build-core · build-ui · start-server · stop-server
+relay/               key-hiding proxy for sharing your model key (Cloudflare Worker + Docker)
+scripts/             install · build-core · build-ui · start-server · stop-server · configure_relay
 docs/                branding, screenshots, release notes, specs
 tests/               272 offline tests
 ```
@@ -624,6 +639,14 @@ vision    = ["nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"]
 
 `reasoning_effort = "high"` روی یک مدل همان چیزی است که باعث می‌شود فکر کردنش را زنده استریم کند؛ با `"none"` همان مدل فوری جواب می‌دهد ولی `reasoning_content` نمی‌فرستد و پنل Thinking چیزی برای نشان دادن ندارد.
 
+#### رله‌ی مشترک — استفاده‌ی همه از کلید شما بدون افشای آن
+
+`NVIDIA_API_KEY` را هرگز در ریپو commit نکنید و داخل اپ قرار ندهید؛ هر چیزی که به کلاینت برسد قابل استخراج است. به‌جایش A.R.C یک **رله**ی کوچک (`relay/`) دارد که کلید واقعی را روی سرور تحت کنترل شما نگه می‌دارد و به اپ فقط یک توکن عمومی و قابل‌ابطال می‌دهد:
+
+- روی **Cloudflare Workers** (رایگان) یا سرور خودتان با Docker بالا بیاورید — دستورهای دقیق در [`relay/README.md`](relay/README.md).
+- اپ را به آن وصل کنید: `python scripts/configure_relay.py --url https://arc-relay.<you>.workers.dev --token <client-token>` و `config/arc.toml` را commit کنید. این اسکریپت یک provider با شناسه‌ی `arc` اضافه می‌کند و آن را به‌عنوان fallback در `[routing]` می‌گذارد.
+- هر کس کلید `NVIDIA_API_KEY` خودش را داشته باشد مستقیم با NVIDIA حرف می‌زند؛ بقیه خودکار به رله می‌روند (provider بدون کلید رد می‌شود).
+
 ### ۴۲ ابزار
 
 | گروه | ابزارها |
@@ -711,9 +734,10 @@ desktop/             رابط React 18 + TypeScript + Vite و پوسته‌ی Ta
   src/views/           Home، Settings، …
   src/polish.css       تم «Liquid Obsidian» و انیمیشن‌ها
 config/              arc.toml (پیش‌فرض) · arc.local.toml (مخصوص دستگاه، ignored)
-scripts/             install · build-core · build-ui · start-server · stop-server
+relay/               پراکسی مخفی‌کننده‌ی کلید مدل برای اشتراک‌گذاری (Cloudflare Worker + Docker)
+scripts/             install · build-core · build-ui · start-server · stop-server · configure_relay
 docs/                برندینگ، اسکرین‌شات‌ها، یادداشت انتشار، مشخصات
-tests/               ۲۷۱ تست آفلاین
+tests/               ۲۷۲ تست آفلاین
 ```
 
 ### مجوز
