@@ -47,6 +47,7 @@ def make_app(tmp_path, *, threshold: Risk = Risk.CRITICAL):
         voice={"enabled": False},
     )
     settings.security.approval_threshold = threshold
+    settings.loop.adaptive_planning = False
     settings.ensure_dirs()
     provider = ScriptedProvider(settings.providers[0])
     llm = ModelManager(settings, providers={"stub": provider})

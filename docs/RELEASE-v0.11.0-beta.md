@@ -3,71 +3,85 @@
 </p>
 
 <h1 align="center">A.R.C <code>beta 0.11</code></h1>
-<p align="center"><b>Autonomous Reasoning Core</b> — a local-first agent that actually operates your computer.</p>
+<p align="center"><b>Autonomous Reasoning Core</b> — a local-first agent with a native Rust core, 42 real tools, live thinking and a bilingual Persian / English cockpit. Now on <b>Windows</b>, <b>Linux</b> and <b>macOS</b>.</p>
 
 ---
 
-## âœ¨ Highlights
+## ✨ Highlights
 
-- 🖱 **Virtual cursor (computer use)** — a separate, click-through pointer that glides across your
-  desktop, tilts toward its motion, and acts through UI Automation. Your own mouse keeps working.
-- ⌨ **Real input layer** — a `computer` tool built on `SendInput`: click, double/right-click, drag,
-  wheel, Unicode typing and key chords (`ctrl+s`, `alt+f4`). Works on canvases and games too.
-- 🧠 **Streaming + live "thinking" panel** — you see what it is doing, step by step, with the exact
-  tool arguments, then the answer types itself out.
-- 👁 **Vision** — screen capture, UI trees, OCR and a vision model (`screen_describe`).
-- 🛠 **56 tools** — files, shell, persistent PowerShell, web, browser, UI automation, input, coding,
-  memory, scheduling.
-- 🗣 **Voice** — Whisper in, neural Persian/English out, wake word.
-- ⏰ **Proactive scheduler** — interval / daily / once / folder-watch with notifications.
-- 🌍 **Bilingual** — Persian and English are first-class.
+- ⚡ **Native Rust core is the default engine** — `arc-rs/` (axum + tokio + reqwest + rusqlite, ~8,200 lines) speaks the same HTTP / WebSocket API and the same SQLite file as the Python kernel, so the UI and every saved session just work. 42 tools, native tool-calling loop, SSE streaming with `reasoning_content`, tool-call previews, automatic model fallback and a full mission trace.
+- 🐧 **Linux is a first-class citizen** — `shell_run` runs `bash` (falling back to `sh`), processes come from `ps` / `kill`, `app_launch` uses `xdg-open`, clipboard uses `wl-copy` / `xclip` / `xsel`, screenshots use `gnome-screenshot` / `scrot` / `grim` / ImageMagick `import`, browser discovery finds Chrome / Chromium / Edge / Brave on every OS, the system prompt reports the real OS and shell, and TLS is rustls (no OpenSSL headers needed to build). Built and exercised on **Ubuntu 24.04**.
+- 🧠 **Live thinking, everywhere** — the Thinking panel streams the reasoning token by token, a tool call appears the moment it is being formed, narration folds into the same thought flow, and the answer streams right below it.
+- 🎨 **UI v3 — "Liquid Obsidian"** — Vazirmatn bundled (no CDN), RTL-first Persian + English mirror, breathing Thinking panel, double-arc orb, sheen sweep, glowing live thought, phase pills, streaming caret, `prefers-reduced-motion` support.
+- 🛠 **42 real tools** — files, bash / PowerShell, processes, clipboard, web, a real Chrome / Edge / Chromium driven over CDP, screenshots, vision questions, git, tests, long-term memory.
+- 🔐 **Least privilege** — high-risk tools (shell, delete, kill, clipboard read, JS eval…) pause for an explicit human approval the agent can never grant itself.
+- ⬇️ **Installers that feel like a product** — gradient banner, step-by-step progress, native core build (or prebuilt binary download when `cargo` is missing), Linux desktop-helper checks with per-distro hints, optional `--systemd` user service, and `build-core.sh` / `start-server.sh` / `stop-server.sh` mirroring the PowerShell scripts.
+- 🧩 **Two cores, one contract** — the Python kernel (`arc/`) stays as a full fallback (56 tools, voice, durable scheduler, Windows UI Automation, virtual cursor): `-Engine python` / `--engine python`.
 
-## â¬‡ï¸ Download
+## ⬇️ Download
 
 | Package | Size | SHA-256 |
 | --- | --- | --- |
-| [`install.ps1`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/install.ps1) — Windows installer | 2.6 KB | `3d3436d4…e679fcb0ea867e4fc4565d8` |
-| [`install.sh`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/install.sh) — Linux/macOS installer | 5.0 KB | `30463429…b35201d29007fb7c862094e9` |
-| [`arc_kernel-0.11.0b1-py3-none-any.whl`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc_kernel-0.11.0b1-py3-none-any.whl) — wheel | 299 KB | `05c679cb…339bcecc754d6ccc1` |
-| [`arc-beta-0.11-source.zip`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-beta-0.11-source.zip) | 1.0 MB | `66ad6a65…40b874ad379b246f6551b2f` |
-| [`arc-beta-0.11-source.tar.gz`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-beta-0.11-source.tar.gz) | 0.9 MB | `0d42d7a1…9a2e314038bda74b97653862` |
+| [`arc-core-windows-x64.exe`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-core-windows-x64.exe) — prebuilt native core for Windows | 8.6 MB | `ec656f33…4da10817` |
+| [`arc-core-linux-x64`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-core-linux-x64) — prebuilt native core for Linux x86-64 (glibc ≥ 2.31) | 7.6 MB | `d2d4737f…020a4cbe` |
+| [`install.ps1`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/install.ps1) — Windows one-command installer | 5 KB | `9af7b9ce…1eeb7fea` |
+| [`install.sh`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/install.sh) — Linux / macOS one-command installer | 12 KB | `7bed3278…41c81f2e` |
+| [`arc-beta-0.11-source.tar.gz`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-beta-0.11-source.tar.gz) — full source + prebuilt UI | 2.3 MB | `a062bd91…4e88157c` |
+| [`arc-beta-0.11-source.zip`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-beta-0.11-source.zip) — full source + prebuilt UI | 2.4 MB | `14896509…f3754a17` |
+| [`arc_kernel-0.11.0b1-py3-none-any.whl`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc_kernel-0.11.0b1-py3-none-any.whl) — Python kernel wheel | 343 KB | `49344d8d…66248cb8` |
 
 <details>
 <summary>Full checksums</summary>
 
 ```text
-05c679cb69e265046b911c69d721dacbcf8b0a9978cac7e339bcecc754d6ccc1  arc_kernel-0.11.0b1-py3-none-any.whl
-66ad6a65c157cf20138a845f843083d884247b33140b874ad379b246f6551b2f  arc-beta-0.11-source.zip
-0d42d7a138b7df3b594de6e57bbbf65191c5cc109a2e314038bda74b97653862  arc-beta-0.11-source.tar.gz
-3d3436d47ba7d9b11227ea652611ebd7e3d099335e679fcb0ea867e4fc4565d8  install.ps1
-30463429b324d9360644385aa559f7e6dc176101b35201d29007fb7c862094e9  install.sh
+a062bd91a7f20527a1b9379f396ff8ae11e1448d84d5b893257c7d004e88157c  arc-beta-0.11-source.tar.gz
+14896509e0aa198a2f537e8de3a4503bdefeee810978ce8cf25b6982f3754a17  arc-beta-0.11-source.zip
+d2d4737fd22dd87f9466f97dbfd22c8d3fe07f0e349cc849d080e8bd020a4cbe  arc-core-linux-x64
+ec656f33819513af9a44e6017277ad30c4d1df9627570435c2b00be64da10817  arc-core-windows-x64.exe
+49344d8d8df3d834c0950506010187f4cf575420120604cb8211467566248cb8  arc_kernel-0.11.0b1-py3-none-any.whl
+9af7b9ce50dd374b45ca6689b0c2a4ea6f0eed6e3d52da17cf3c12bf1eeb7fea  install.ps1
+7bed32781d4b1b4b3f78b0ae3dc024951798e64d539aed140827203b41c81f2e  install.sh
 ```
 </details>
 
 ## 🚀 Install
 
-**Windows**
+**Linux — one command** (clones to `~/arc`, builds the Rust core or downloads the prebuilt one, sets up `.venv`, checks desktop helpers, builds the UI)
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/PersianBearStudio/arc-beta-0.11/main/scripts/install.sh | bash
+cd ~/arc && ./scripts/start-server.sh
+# open http://127.0.0.1:8760/ui/
+```
+
+Prerequisites (Debian / Ubuntu): `sudo apt install git curl python3 python3-venv build-essential`
+Optional helpers: `chromium`, `scrot` or `grim` or `gnome-screenshot`, `wl-clipboard` or `xclip`, `xdg-utils`.
+Run as a service: `bash scripts/install.sh --systemd` → `systemctl --user status arc-server`.
+
+**Linux — from the release archive**
+
+```bash
+curl -fsSL -o arc.tar.gz https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-beta-0.11-source.tar.gz
+tar -xzf arc.tar.gz && cd arc-beta-0.11
+bash scripts/install.sh
+```
+
+**Windows — one command**
+
 ```powershell
 irm https://raw.githubusercontent.com/PersianBearStudio/arc-beta-0.11/main/scripts/install.ps1 | iex
+cd $HOME\arc; .\scripts\start-server.ps1
 ```
 
-**Linux / macOS**
-```bash
-git clone https://github.com/PersianBearStudio/arc-beta-0.11.git arc
-cd arc
-bash scripts/install.sh
-./.venv/bin/python -m arc serve
-```
+**macOS** — `xcode-select --install`, then the same `install.sh` one-liner (builds the core from source with Rust; `brew install portaudio` for audio).
 
-Then open **http://127.0.0.1:8760/ui/** and try:
-*“Open Calculator and work out 5 + 7 by clicking.”*
+Then open **http://127.0.0.1:8760/ui/** and add your model key (`NVIDIA_API_KEY` in `.env`, or `arc secrets set nvidia` on Windows).
 
 ## 📌 Notes
 
-- The beta runs on Windows 11 fully. On Linux/macOS the kernel, tools, API and CLI work; Windows-only
-  features (UI Automation, virtual cursor, SAPI) report themselves unavailable instead of crashing.
-- No keys are bundled. Add your own with `arc secrets set nvidia` or edit `.env`.
-- 271 offline tests pass; `ruff` is clean.
+- Windows 11 and Ubuntu 24.04 are exercised end-to-end: live chat, file missions, bash / PowerShell shell approval flow, `system_info`, `process_list`, UI served by the Rust core. macOS compiles against the same POSIX branches but was not run in this release.
+- Windows-only features (UI Automation tree, virtual cursor, SAPI voices) report themselves as unavailable on Linux / macOS instead of failing.
+- No keys are bundled. 272 offline Python tests pass; the Rust core builds clean for Windows and Linux (`cargo check --target x86_64-unknown-linux-gnu`).
 
 ---
 
@@ -75,34 +89,82 @@ Then open **http://127.0.0.1:8760/ui/** and try:
 
 ## 🇮🇷 نسخه‌ی بتا ۰.۱۱
 
-**A.R.C (هسته‌ی استدلال خودمختار)** یک ایجنت محلی است که فقط چت نمی‌کند؛ واقعاً روی
-کامپیوتر شما کار می‌کند — با یک **موسِ دوم** که کنار موس خودتان برنامه‌ها را اداره می‌کند.
+**A.R.C (هسته‌ی استدلال خودمختار)** یک ایجنت محلی است که فقط چت نمی‌کند؛ **واقعاً روی کامپیوتر شما کار می‌کند** — حالا با هسته‌ی بومی Rust روی **ویندوز، لینوکس و مک**.
+
+### ✨ تازه‌ها
+
+- ⚡ **هسته‌ی بومی Rust موتور پیش‌فرض است** — `arc-rs/` (axum + tokio + reqwest + rusqlite، حدود ۸٬۲۰۰ خط) همان API وب‌سوکت و همان فایل SQLite هسته‌ی پایتون را دارد، پس UI و همه‌ی گفتگوهای ذخیره‌شده بدون تغییر کار می‌کنند. ۴۲ ابزار، حلقه‌ی native tool-calling، استریم SSE با `reasoning_content`، پیش‌نمایش تصمیم ابزار، جایگزینی خودکار مدل و trace کامل ماموریت.
+- 🐧 **لینوکس شهروند درجه‌یک** — `shell_run` با `bash` (و در نبودش `sh`)، پردازه‌ها با `ps` / `kill`، باز کردن با `xdg-open`، کلیپ‌بورد با `wl-copy` / `xclip` / `xsel`، اسکرین‌شات با `gnome-screenshot` / `scrot` / `grim` / `import`، پیدا کردن Chrome / Chromium / Edge / Brave روی هر سیستم‌عامل، گزارش سیستم‌عامل و شل واقعی در پرامپت، و TLS با rustls (بدون نیاز به هدرهای OpenSSL). روی **Ubuntu 24.04** ساخته و تست شد.
+- 🧠 **فکر کردن زنده** — پنل Thinking استدلال را توکن‌به‌توکن استریم می‌کند، تصمیم ابزار همان لحظه‌ی شکل‌گیری ظاهر می‌شود و جواب زیرش استریم می‌شود.
+- 🎨 **رابط کاربری v3** — فونت وزیرمتن bundle شده، فارسی RTL + انگلیسی، پنل Thinking نفس‌کش، orb دوکمانه، نوار نور، فکر زنده‌ی درخشان، کرسر استریم و پشتیبانی از `prefers-reduced-motion`.
+- 🛠 **۴۲ ابزار واقعی** — فایل، bash / PowerShell، پردازه‌ها، کلیپ‌بورد، وب، مرورگر واقعی Chrome / Edge / Chromium روی CDP، اسکرین‌شات، بینایی، گیت، تست و حافظه‌ی بلندمدت.
+- 🔐 **کمترین دسترسی** — ابزارهای پرخطر کارت تأیید انسانی می‌دهند.
+- ⬇️ **نصب‌کننده‌ی حرفه‌ای** — بنر گرادیانی، پیشرفت قدم‌به‌قدم، ساخت هسته‌ی بومی (یا دانلود نسخه‌ی آماده وقتی `cargo` نباشد)، بررسی ابزارهای میزبان لینوکس با راهنمای هر توزیع، سرویس اختیاری systemd با `--systemd` و اسکریپت‌های `build-core.sh` / `start-server.sh` / `stop-server.sh`.
+- 🧩 **دو هسته، یک قرارداد** — هسته‌ی پایتون به‌عنوان جایگزین کامل باقی می‌ماند (`-Engine python` / `--engine python`).
 
 ### ⬇️ دانلود
 
-| بسته | حجم | توضیح |
+| بسته | حجم | SHA-256 |
 | --- | --- | --- |
-| [`install.ps1`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/install.ps1) | ۲.۵ KB | نصب‌کننده‌ی ویندوز |
-| [`install.sh`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/install.sh) | ۵ KB | نصب‌کننده‌ی لینوکس/مک |
-| [`arc_kernel-0.11.0b1-py3-none-any.whl`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc_kernel-0.11.0b1-py3-none-any.whl) | ۲۹۹ KB | چرخ پایتون |
-| [`arc-beta-0.11-source.zip`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-beta-0.11-source.zip) | ۱ MB | سورس کامل |
+| [`arc-core-windows-x64.exe`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-core-windows-x64.exe) | 8.6 MB | `ec656f33…4da10817` |
+| [`arc-core-linux-x64`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-core-linux-x64) | 7.6 MB | `d2d4737f…020a4cbe` |
+| [`install.ps1`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/install.ps1) | 5 KB | `9af7b9ce…1eeb7fea` |
+| [`install.sh`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/install.sh) | 12 KB | `7bed3278…41c81f2e` |
+| [`arc-beta-0.11-source.tar.gz`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-beta-0.11-source.tar.gz) | 2.3 MB | `a062bd91…4e88157c` |
+| [`arc-beta-0.11-source.zip`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-beta-0.11-source.zip) | 2.4 MB | `14896509…f3754a17` |
+| [`arc_kernel-0.11.0b1-py3-none-any.whl`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc_kernel-0.11.0b1-py3-none-any.whl) | 343 KB | `49344d8d…66248cb8` |
+
+<details>
+<summary>چک‌سام کامل</summary>
+
+```text
+a062bd91a7f20527a1b9379f396ff8ae11e1448d84d5b893257c7d004e88157c  arc-beta-0.11-source.tar.gz
+14896509e0aa198a2f537e8de3a4503bdefeee810978ce8cf25b6982f3754a17  arc-beta-0.11-source.zip
+d2d4737fd22dd87f9466f97dbfd22c8d3fe07f0e349cc849d080e8bd020a4cbe  arc-core-linux-x64
+ec656f33819513af9a44e6017277ad30c4d1df9627570435c2b00be64da10817  arc-core-windows-x64.exe
+49344d8d8df3d834c0950506010187f4cf575420120604cb8211467566248cb8  arc_kernel-0.11.0b1-py3-none-any.whl
+9af7b9ce50dd374b45ca6689b0c2a4ea6f0eed6e3d52da17cf3c12bf1eeb7fea  install.ps1
+7bed32781d4b1b4b3f78b0ae3dc024951798e64d539aed140827203b41c81f2e  install.sh
+```
+</details>
 
 ### 🚀 نصب
 
-**ویندوز**
+**لینوکس — با یک دستور** (کلون در `~/arc`، ساخت هسته‌ی Rust یا دانلود نسخه‌ی آماده، ساخت `.venv`، بررسی ابزارهای میزبان و build رابط کاربری)
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/PersianBearStudio/arc-beta-0.11/main/scripts/install.sh | bash
+cd ~/arc && ./scripts/start-server.sh
+# سپس http://127.0.0.1:8760/ui/ را باز کنید
+```
+
+پیش‌نیازها (Debian / Ubuntu): `sudo apt install git curl python3 python3-venv build-essential`
+ابزارهای اختیاری: `chromium`، `scrot` یا `grim` یا `gnome-screenshot`، `wl-clipboard` یا `xclip`، `xdg-utils`.
+اجرا به‌عنوان سرویس: `bash scripts/install.sh --systemd` → `systemctl --user status arc-server`.
+
+**لینوکس — از آرشیو ریلیز**
+
+```bash
+curl -fsSL -o arc.tar.gz https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-beta-0.11-source.tar.gz
+tar -xzf arc.tar.gz && cd arc-beta-0.11
+bash scripts/install.sh
+```
+
+**ویندوز — با یک دستور**
+
 ```powershell
 irm https://raw.githubusercontent.com/PersianBearStudio/arc-beta-0.11/main/scripts/install.ps1 | iex
+cd $HOME\arc; .\scripts\start-server.ps1
 ```
 
-**لینوکس / مک**
-```bash
-git clone https://github.com/PersianBearStudio/arc-beta-0.11.git arc
-cd arc
-bash scripts/install.sh
-./.venv/bin/python -m arc serve
-```
+**مک** — `xcode-select --install` و سپس همان دستور `install.sh` (هسته با Rust از سورس ساخته می‌شود؛ برای صدا `brew install portaudio`).
 
-سپس **http://127.0.0.1:8760/ui/** را باز کنید. کلیدهای مدل داخل بسته نیست؛ با
-`arc secrets set nvidia` یا ویرایش `.env` اضافه کنید.
+سپس **http://127.0.0.1:8760/ui/** را باز کنید و کلید مدل را اضافه کنید (`NVIDIA_API_KEY` در `.env` یا `arc secrets set nvidia` در ویندوز).
+
+### 📌 نکته‌ها
+
+- ویندوز ۱۱ و Ubuntu 24.04 سرتاسری تست شدند: چت زنده، ماموریت فایل، جریان تأیید شل (bash و PowerShell)، `system_info`، `process_list` و UI روی هسته‌ی Rust. مک با همان شاخه‌های POSIX کامپایل می‌شود ولی در این ریلیز اجرا نشد.
+- قابلیت‌های مخصوص ویندوز (UI Automation، نشانگر مجازی، صدای SAPI) روی لینوکس/مک «در دسترس نیست» گزارش می‌شوند و کرش نمی‌کنند.
+- هیچ کلیدی داخل بسته نیست. ۲۷۱ تست آفلاین پایتون پاس می‌شوند و هسته‌ی Rust برای ویندوز و لینوکس تمیز build می‌شود.
 
 </div>

@@ -731,8 +731,8 @@ class Kernel:
             )
             plan_reasoning: list[str] = []
 
-            def _on_plan_reasoning(chunk: str) -> None:
-                plan_reasoning.append(chunk)
+            def _on_plan_reasoning(chunk: str, sink: list[str] = plan_reasoning) -> None:
+                sink.append(chunk)
                 self.bus.publish(
                     EventKind.REASONING,
                     {"text": chunk, "phase": "plan"},

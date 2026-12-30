@@ -24,7 +24,7 @@
   <img src="https://img.shields.io/badge/version-0.11.0--beta-2ee6d6?style=flat-square&labelColor=0b1220" />
   <img src="https://img.shields.io/badge/UI-Persian%20%7C%20English%20(RTL)-f0b429?style=flat-square&labelColor=0b1220" />
   <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-2ee6d6?style=flat-square&labelColor=0b1220" />
-  <img src="https://img.shields.io/badge/tests-271%20passing-7ee787?style=flat-square&labelColor=0b1220" />
+  <img src="https://img.shields.io/badge/tests-272%20passing-7ee787?style=flat-square&labelColor=0b1220" />
   <img src="https://img.shields.io/badge/license-proprietary-8b5cf6?style=flat-square&labelColor=0b1220" />
 </p>
 
@@ -48,15 +48,18 @@ Most "AI agents" stop at the chat box. A.R.C is built to **operate the computer*
 | --- | --- |
 | ⚡ **Native Rust core** | `arc-rs/` is the default runtime: axum + tokio + reqwest + rusqlite. Same HTTP/WebSocket API and the same SQLite file as the Python kernel, so the UI and every saved session just work. ~8,200 lines, 42 tools, native tool-calling loop. |
 | 🧠 **Live thinking** | Every model call streams its `reasoning_content` into the Thinking panel token by token, the moment a tool call is being formed it appears as a live step, the narration between steps folds into the same thought flow, and the answer itself streams below it — never "after the fact". |
-| 🖱 **It operates the machine** | Files, PowerShell / cmd, processes, clipboard, web, a real Edge/Chrome driven over CDP, screenshots, vision questions, git, tests, long-term memory. |
+| 🖱 **It operates the machine** | Files, bash (Linux/macOS) or PowerShell / cmd (Windows), processes, clipboard, web, a real Chrome/Edge/Chromium driven over CDP, screenshots, vision questions, git, tests, long-term memory. |
 | 🎨 **A cockpit, not a text box** | React 18 + TypeScript + Vite 6 UI (Tauri 2 desktop shell): Persian-first RTL with Vazirmatn, English mirror, spotlight hero, living composer, interleaved thought/step timeline, verdict card, approval cards, model picker, workspace picker, command palette. |
 | 🔐 **Least privilege** | Tools are risk-graded; high-risk actions (shell, delete, kill, clipboard read, JS eval…) pause for an explicit human approval that the agent can never grant itself. |
 | 🌍 **Bilingual** | Persian and English are first-class — in the UI, in the agent's answers, and in this document. |
-| 🧩 **Two cores, one contract** | The Python kernel (`arc/`) stays as a full fallback with 56 tools, voice (Whisper STT + neural TTS), durable scheduler, Windows UI Automation and the virtual cursor. `start-server.ps1 -Engine python` switches back. |
+| 🧩 **Two cores, one contract** | The Python kernel (`arc/`) stays as a full fallback with 56 tools, voice (Whisper STT + neural TTS), durable scheduler, Windows UI Automation and the virtual cursor. `start-server.ps1 -Engine python` or `./scripts/start-server.sh --engine python` switches back. |
 
 ### What is new in this build
 
-- **The native Rust core** (`arc-rs/`, binary `arc-core.exe`) — a complete replacement for the FastAPI runtime on the hot path:
+- **Linux is a first-class citizen** — the native Rust core now builds and runs on Linux and macOS: `shell_run` uses `bash` (falling back to `sh`), process tools use `ps` / `kill`, `app_launch` uses `xdg-open` (or `open` on macOS), clipboard uses `wl-copy` / `xclip` / `xsel` (or `pbcopy`), screen capture uses `gnome-screenshot` / `scrot` / `grim` / ImageMagick (or `screencapture`), browser discovery finds Chrome / Chromium / Edge on every OS, the system prompt reports the real OS and shell, and TLS is now rustls — so building on Linux needs no OpenSSL headers. `cargo check --target x86_64-unknown-linux-gnu` is clean and the binary is exercised on Ubuntu 24.04.
+- **Installers that feel like a product** — gradient banners, step-by-step progress, a prebuilt-core fallback when `cargo` is missing, Linux desktop-helper checks with per-distro hints, an optional `--systemd` user service, and POSIX scripts (`build-core.sh`, `start-server.sh`, `stop-server.sh`) that mirror the PowerShell ones.
+- **Prebuilt cores in the release** — `arc-core-windows-x64.exe` and `arc-core-linux-x64` sit next to the source archives and the install scripts on the [release page](https://github.com/PersianBearStudio/arc-beta-0.11/releases/tag/v0.11.0-beta).
+- **The native Rust core** (`arc-rs/`, binary `arc-core.exe` on Windows, `arc-core` on Linux/macOS) — a complete replacement for the FastAPI runtime on the hot path:
   - OpenAI-compatible SSE streaming client with reasoning extraction, tool-call deltas, automatic model fallback, 400-parameter adaptation and real timeouts (60 s headers · 50 s first token · 90 s idle · 300 s total).
   - Native tool-calling agent loop with system prompt, history, repeat guard, approval gate, artifacts and a full mission trace.
   - SQLite store that now **creates the complete schema on a fresh install** (22 tables + FTS5), so a brand-new clone works out of the box.
@@ -145,12 +148,73 @@ Events emitted during one turn: `turn.started` → `phase.changed` → `reasonin
 `task.updated` (also while a tool call is still forming) → `stream.reset` → `tool.started` →
 `tool.finished` → `assistant.stored` → `mission.finished` → `turn.finished`.
 
-### Quick start
+### Download & install
 
-#### Windows
+<p align="center">
+  <a href="https://github.com/PersianBearStudio/arc-beta-0.11/releases/tag/v0.11.0-beta"><b>⬇ Download A.R.C beta 0.11</b></a><br/>
+  <sub><code>arc-beta-0.11-source.tar.gz</code> · <code>arc-beta-0.11-source.zip</code> · <code>arc-core-windows-x64.exe</code> · <code>arc-core-linux-x64</code> · <code>install.sh</code> · <code>install.ps1</code></sub>
+</p>
+
+#### 🐧 Linux — one command
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/PersianBearStudio/arc-beta-0.11/main/scripts/install.sh | bash
+```
+
+The installer prints a gradient banner and walks through every step: it clones A.R.C into `~/arc`, creates `.venv` and installs the Python dependencies, **builds the native Rust core** (`bin/arc-core`) — or downloads the prebuilt `arc-core-linux-x64` when `cargo` is missing — checks your desktop helpers, seeds `.env` and builds the UI when `npm` is present. Then it prints a ready card:
+
+```bash
+cd ~/arc
+./scripts/start-server.sh          # native Rust core → http://127.0.0.1:8760/ui/
+./scripts/start-server.sh --restart --port 8761 --engine python
+./scripts/stop-server.sh           # stop the server on port 8760
+```
+
+**Linux prerequisites** — one line per distro:
+
+| Distro | Packages |
+| --- | --- |
+| Debian / Ubuntu | `sudo apt install git curl python3 python3-venv build-essential` |
+| Fedora | `sudo dnf install git curl python3 gcc` |
+| Arch | `sudo pacman -S git curl python base-devel` |
+
+Optional desktop helpers — the installer tells you exactly which ones are missing:
+
+| Feature | Debian / Ubuntu | Fedora | Arch |
+| --- | --- | --- | --- |
+| Browser automation (Chrome/Chromium/Edge over CDP) | `sudo apt install chromium` | `sudo dnf install chromium` | `sudo pacman -S chromium` |
+| Screenshots (X11 / Wayland / GNOME) | `sudo apt install scrot` or `grim` or `gnome-screenshot` | `sudo dnf install scrot grim gnome-screenshot` | `sudo pacman -S scrot grim gnome-screenshot` |
+| Clipboard (Wayland / X11) | `sudo apt install wl-clipboard` or `xclip` | `sudo dnf install wl-clipboard xclip` | `sudo pacman -S wl-clipboard xclip` |
+| Open links & files | `sudo apt install xdg-utils` | `sudo dnf install xdg-utils` | `sudo pacman -S xdg-utils` |
+
+**Run it as a service** (optional, systemd user unit):
+
+```bash
+bash scripts/install.sh --systemd   # writes and enables ~/.config/systemd/user/arc-server.service
+systemctl --user status arc-server
+journalctl --user -u arc-server -f
+```
+
+**From the release archive instead of git:**
+
+```bash
+curl -fsSL -o arc.tar.gz https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-beta-0.11-source.tar.gz
+tar -xzf arc.tar.gz && cd arc-beta-0.11
+bash scripts/install.sh
+```
+
+**Build the native core by hand** (needs Rust from [rustup.rs](https://rustup.rs) and `gcc` or `clang`):
+
+```bash
+bash scripts/build-core.sh         # → bin/arc-core
+./bin/arc-core serve --port 8760   # or just ./scripts/start-server.sh
+```
+
+> **What works on Linux:** the native Rust core is the default engine — all 42 tools with native `bash` (`shell_run`), `ps`-based process listing, `xdg-open`, Wayland/X11 clipboard (`wl-copy` / `xclip` / `xsel`), `gnome-screenshot` / `scrot` / `grim` / ImageMagick capture, Chrome/Chromium/Edge over CDP, the full web / vision / git / memory toolset, the HTTP + WebSocket API and the bilingual UI. Windows-only extras (UI Automation tree, virtual cursor, SAPI voices) report themselves as unavailable instead of failing. The Python kernel stays as a fallback (`--engine python`).
+
+#### 🪟 Windows — one command
 
 ```powershell
-# One command (PowerShell). Clones to $HOME\arc, then sets everything up.
 irm https://raw.githubusercontent.com/PersianBearStudio/arc-beta-0.11/main/scripts/install.ps1 | iex
 ```
 
@@ -158,33 +222,20 @@ irm https://raw.githubusercontent.com/PersianBearStudio/arc-beta-0.11/main/scrip
 # …or from a clone
 git clone https://github.com/PersianBearStudio/arc-beta-0.11.git arc
 cd arc
-.\scripts\install.ps1
-
-# build the native Rust core (needs Rust + MSVC build tools + Windows SDK)
-.\scripts\build-core.ps1
-
-# start it — the Rust core is preferred automatically
-.\scripts\start-server.ps1
+.\scripts\install.ps1            # venv + deps + .env + UI + native core (builds with cargo, or downloads the prebuilt core)
+.\scripts\start-server.ps1       # the Rust core is preferred automatically
 # open http://127.0.0.1:8760/ui/
 ```
 
 `start-server.ps1 -Engine python` starts the Python kernel instead; `-Restart` replaces a running server; `-Port 8761` moves it.
 
-#### Linux & macOS
+#### 🍎 macOS
 
 ```bash
-git clone https://github.com/PersianBearStudio/arc-beta-0.11.git arc
-cd arc
-bash scripts/install.sh
-
-# start the server + UI (Python kernel in this beta)
-./.venv/bin/python -m arc serve
-# open http://127.0.0.1:8760/ui/
+xcode-select --install    # Xcode command line tools (cc, git)
+curl -fsSL https://raw.githubusercontent.com/PersianBearStudio/arc-beta-0.11/main/scripts/install.sh | bash
+cd ~/arc && ./scripts/start-server.sh
 ```
-
-> **Linux/macOS support:** the kernel, every non-Windows tool, the HTTP/WebSocket API and the CLI run normally.
-> Windows-only features (UI Automation, the virtual cursor overlay, SAPI voices) report themselves as unavailable
-> instead of crashing. Audio needs PortAudio (`sudo apt install libportaudio2` / `brew install portaudio`).
 
 #### Desktop shell (optional)
 
@@ -249,15 +300,17 @@ High-risk tools (`shell_run`, `shell_run_cmd`, `fs_delete`, `process_kill`, `wor
 
 | Capability | Windows 11 | Linux | macOS |
 | --- | :---: | :---: | :---: |
-| Native Rust core (`arc-core`) | ✅ | build from source | build from source |
+| Native Rust core (`arc-core`) | ✅ prebuilt + source | ✅ prebuilt + source | ✅ source |
+| Shell | PowerShell + cmd | bash (sh fallback) | bash (sh fallback) |
 | Python kernel, missions, memory, scheduler | ✅ | ✅ | ✅ |
-| Files, shell, web, browser automation | ✅ | ✅ | ✅ |
+| Files, web, git, memory, browser automation (CDP) | ✅ | ✅ | ✅ |
+| Clipboard | ✅ | ✅ `wl-clipboard` / `xclip` | ✅ `pbcopy` |
+| Screen capture / vision | ✅ | ✅ `gnome-screenshot` / `scrot` / `grim` | ✅ `screencapture` |
 | UI Automation (accessibility tree) | ✅ | — | — |
 | Virtual cursor + real input injection | ✅ | — | — |
-| Screen capture / vision | ✅ | ✅* | ✅* |
 | Voice (STT / TTS) | ✅ | ✅* | ✅* |
 
-\* needs the optional audio/vision packs installed by the installer.
+\* needs the optional audio/vision packs installed by the installer. On Linux, screenshots and clipboard read/write need one of the helpers listed in the table — `install.sh` checks them for you.
 
 ### CLI at a glance
 
@@ -271,8 +324,10 @@ High-risk tools (`shell_run`, `shell_run_cmd`, `fs_delete`, `process_kill`, `wor
 | `arc memory` | Inspect and edit long-term memory |
 | `arc secrets set <name>` | Store a key in OS secure storage |
 | `arc mission` | Inspect / resume / cancel missions |
-| `bin\arc-core.exe serve --port 8760` | Run the native Rust core directly |
-| `bin\arc-core.exe chat "…"` | One-shot turn on the Rust core |
+| `bin\arc-core.exe serve --port 8760` | Run the native Rust core directly (Windows) |
+| `./bin/arc-core serve --port 8760` | Run the native Rust core directly (Linux / macOS) |
+| `bin\arc-core.exe chat "…"` | One-shot turn on the Rust core (Windows) |
+| `./bin/arc-core chat "…"` | One-shot turn on the Rust core (Linux / macOS) |
 
 ### Security
 
@@ -285,7 +340,7 @@ High-risk tools (`shell_run`, `shell_run_cmd`, `fs_delete`, `process_kill`, `wor
 
 ```bash
 # Python kernel
-python -m pytest -q            # 271 offline tests
+python -m pytest -q            # 272 offline tests
 ruff check arc tests           # lint
 python -m arc doctor --probe   # capability report
 
@@ -314,7 +369,7 @@ desktop/             React 18 + TypeScript + Vite UI and Tauri 2 shell
 config/              arc.toml (defaults) · arc.local.toml (per-machine, ignored)
 scripts/             install · build-core · build-ui · start-server · stop-server
 docs/                branding, screenshots, release notes, specs
-tests/               271 offline tests
+tests/               272 offline tests
 ```
 
 ### License
@@ -337,15 +392,18 @@ Proprietary — this beta is distributed for evaluation. The owner may relicense
 | --- | --- |
 | ⚡ **هسته‌ی بومی Rust** | `arc-rs/` حالا موتور پیش‌فرض است: axum + tokio + reqwest + rusqlite. همان API و همان دیتابیس SQLite هسته‌ی پایتون را دارد، پس UI و همه‌ی گفتگوهای ذخیره‌شده بدون تغییر کار می‌کنند. حدود ۸٬۲۰۰ خط کد، ۴۲ ابزار، حلقه‌ی native tool-calling. |
 | 🧠 **فکر کردنِ زنده** | هر فراخوانی مدل `reasoning_content` خود را توکن‌به‌توکن در پنل Thinking استریم می‌کند؛ همان لحظه که تصمیم به صدا زدن ابزار گرفته می‌شود به‌صورت یک step زنده ظاهر می‌شود؛ جمله‌های میانی بین مراحل در همان جریان فکر می‌نشیند و متن جواب هم زیرش استریم می‌شود — نه اینکه بعد از تمام شدن نشان داده شود. |
-| 🖱 **واقعاً کامپیوتر را می‌گرداند** | فایل، PowerShell و cmd، پردازه‌ها، کلیپ‌بورد، وب، مرورگر واقعی Edge/Chrome روی CDP، اسکرین‌شات، سؤال بینایی، گیت، تست و حافظه‌ی بلندمدت. |
+| 🖱 **واقعاً کامپیوتر را می‌گرداند** | فایل، bash (لینوکس/مک) یا PowerShell و cmd (ویندوز)، پردازه‌ها، کلیپ‌بورد، وب، مرورگر واقعی Chrome/Edge/Chromium روی CDP، اسکرین‌شات، سؤال بینایی، گیت، تست و حافظه‌ی بلندمدت. |
 | 🎨 **یک کابین خلبان، نه جعبه‌ی متن** | React 18 + TypeScript + Vite 6 (و پوسته‌ی Tauri 2): فارسی‌محور و RTL با فونت وزیرمتن، نسخه‌ی انگلیسی، هیروی نورپردازی‌شده، composer زنده، تایم‌لاین درهم‌تنیده‌ی فکر و ابزار، کارت verdict، کارت تأیید، انتخابگر مدل، انتخابگر پوشه‌ی کاری و پالت فرمان. |
 | 🔐 **کمترین دسترسی** | ابزارها ریسک‌بندی شده‌اند؛ کارهای پرخطر (شل، حذف، کشتن پردازه، خواندن کلیپ‌بورد، اجرای JS و…) کارت تأیید انسانی می‌دهند و ایجنت هرگز نمی‌تواند خودش تأیید بگیرد. |
 | 🌍 **دو زبانه** | فارسی و انگلیسی زبان‌های اول هستند — در UI، در جواب‌های ایجنت و در همین سند. |
-| 🧩 **دو هسته، یک قرارداد** | هسته‌ی پایتون (`arc/`) به‌عنوان جایگزین کامل می‌ماند: ۵۶ ابزار، صدا (Whisper برای شنیدن و TTS عصبی برای گفتن)، زمان‌بند ماندگار، UI Automation ویندوز و نشانگر مجازی. با `start-server.ps1 -Engine python` برمی‌گردید به پایتون. |
+| 🧩 **دو هسته، یک قرارداد** | هسته‌ی پایتون (`arc/`) به‌عنوان جایگزین کامل می‌ماند: ۵۶ ابزار، صدا (Whisper برای شنیدن و TTS عصبی برای گفتن)، زمان‌بند ماندگار، UI Automation ویندوز و نشانگر مجازی. با `start-server.ps1 -Engine python` یا `./scripts/start-server.sh --engine python` برمی‌گردید به پایتون. |
 
 ### در این نسخه چه چیزهایی تازه است؟
 
-- **هسته‌ی بومی Rust** (`arc-rs/`، خروجی `arc-core.exe`) — جایگزین کامل FastAPI در مسیر اصلی:
+- **لینوکس حالا شهروند درجه‌یک است** — هسته‌ی بومی Rust روی لینوکس و مک هم build و اجرا می‌شود: `shell_run` از `bash` (و در نبودش `sh`) استفاده می‌کند، ابزارهای پردازه با `ps` / `kill`، باز کردن با `xdg-open` (یا `open` روی مک)، کلیپ‌بورد با `wl-copy` / `xclip` / `xsel` (یا `pbcopy`)، اسکرین‌شات با `gnome-screenshot` / `scrot` / `grim` / ImageMagick (یا `screencapture`)، پیدا کردن مرورگر Chrome / Chromium / Edge روی هر سیستم‌عامل، پرامپت سیستم سیستم‌عامل و شل واقعی را گزارش می‌کند و TLS حالا rustls است — پس برای build روی لینوکس به هدرهای OpenSSL نیازی نیست. `cargo check --target x86_64-unknown-linux-gnu` بدون خطاست و باینری روی Ubuntu 24.04 تست شده.
+- **نصب‌کننده‌هایی که حس یک محصول را دارند** — بنر گرادیانی، پیشرفت قدم‌به‌قدم، دانلود هسته‌ی آماده وقتی `cargo` نباشد، بررسی ابزارهای میزبان لینوکس با راهنمای هر توزیع، سرویس اختیاری systemd با `--systemd` و اسکریپت‌های POSIX (`build-core.sh`، `start-server.sh`، `stop-server.sh`) که آینه‌ی نسخه‌های PowerShell هستند.
+- **هسته‌های آماده در ریلیز** — `arc-core-windows-x64.exe` و `arc-core-linux-x64` کنار آرشیوهای سورس و اسکریپت‌های نصب در [صفحه‌ی ریلیز](https://github.com/PersianBearStudio/arc-beta-0.11/releases/tag/v0.11.0-beta) قرار دارند.
+- **هسته‌ی بومی Rust** (`arc-rs/`، خروجی `arc-core.exe` در ویندوز و `arc-core` در لینوکس/مک) — جایگزین کامل FastAPI در مسیر اصلی:
   - کلاینت استریم SSE سازگار با OpenAI با استخراج reasoning، دلتای tool-call، افت‌ادن خودکار به مدل بعدی، سازگارشدن با خطاهای ۴۰۰ و timeout واقعی (۶۰ ثانیه هدر · ۵۰ ثانیه اولین توکن · ۹۰ ثانیه سکوت · ۳۰۰ ثانیه کل).
   - حلقه‌ی native tool-calling با پرامپت سیستم، تاریخچه، محافظ تکرار، دروازه‌ی تأیید، artifact و trace کامل ماموریت.
   - انبار SQLite که حالا **روی نصب تازه هم کل اسکیما را می‌سازد** (۲۲ جدول + FTS5)، پس یک کلون تازه از همان اول کار می‌کند.
@@ -434,12 +492,73 @@ flowchart LR
 `task.updated` (حتی وقتی ابزار هنوز در حال شکل‌گرفتن است) ← `stream.reset` ← `tool.started` ←
 `tool.finished` ← `assistant.stored` ← `mission.finished` ← `turn.finished`.
 
-### شروع سریع
+### دانلود و نصب
 
-#### ویندوز
+<p align="center">
+  <a href="https://github.com/PersianBearStudio/arc-beta-0.11/releases/tag/v0.11.0-beta"><b>⬇ دانلود A.R.C بتا ۰.۱۱</b></a><br/>
+  <sub><code>arc-beta-0.11-source.tar.gz</code> · <code>arc-beta-0.11-source.zip</code> · <code>arc-core-windows-x64.exe</code> · <code>arc-core-linux-x64</code> · <code>install.sh</code> · <code>install.ps1</code></sub>
+</p>
+
+#### 🐧 لینوکس — با یک دستور
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/PersianBearStudio/arc-beta-0.11/main/scripts/install.sh | bash
+```
+
+نصب‌کننده با بنر گرادیانی شروع می‌کند و همه‌ی مراحل را قدم‌به‌قدم انجام می‌دهد: مخزن را در `~/arc` کلون می‌کند، `.venv` می‌سازد و وابستگی‌های پایتون را نصب می‌کند، **هسته‌ی بومی Rust را می‌سازد** (`bin/arc-core`) — یا اگر `cargo` نصب نباشد نسخه‌ی آماده‌ی `arc-core-linux-x64` را دانلود می‌کند — ابزارهای میزبان لینوکس را بررسی می‌کند، `.env` را می‌سازد و اگر `npm` باشد رابط کاربری را build می‌کند. در پایان کارت «آماده» را نشان می‌دهد:
+
+```bash
+cd ~/arc
+./scripts/start-server.sh          # هسته‌ی بومی Rust → http://127.0.0.1:8760/ui/
+./scripts/start-server.sh --restart --port 8761 --engine python
+./scripts/stop-server.sh           # توقف سرور روی پورت 8760
+```
+
+**پیش‌نیازهای لینوکس** — یک خط برای هر توزیع:
+
+| توزیع | بسته‌ها |
+| --- | --- |
+| Debian / Ubuntu | `sudo apt install git curl python3 python3-venv build-essential` |
+| Fedora | `sudo dnf install git curl python3 gcc` |
+| Arch | `sudo pacman -S git curl python base-devel` |
+
+ابزارهای اختیاری میزبان — نصب‌کننده دقیقاً می‌گوید کدام‌ها را ندارید:
+
+| قابلیت | Debian / Ubuntu | Fedora | Arch |
+| --- | --- | --- | --- |
+| اتوماسیون مرورگر (Chrome/Chromium/Edge روی CDP) | `sudo apt install chromium` | `sudo dnf install chromium` | `sudo pacman -S chromium` |
+| اسکرین‌شات (X11 / Wayland / GNOME) | `sudo apt install scrot` یا `grim` یا `gnome-screenshot` | `sudo dnf install scrot grim gnome-screenshot` | `sudo pacman -S scrot grim gnome-screenshot` |
+| کلیپ‌بورد (Wayland / X11) | `sudo apt install wl-clipboard` یا `xclip` | `sudo dnf install wl-clipboard xclip` | `sudo pacman -S wl-clipboard xclip` |
+| باز کردن لینک و فایل | `sudo apt install xdg-utils` | `sudo dnf install xdg-utils` | `sudo pacman -S xdg-utils` |
+
+**اجرا به‌عنوان سرویس** (اختیاری، با systemd user unit):
+
+```bash
+bash scripts/install.sh --systemd   # فایل ~/.config/systemd/user/arc-server.service را می‌سازد و فعال می‌کند
+systemctl --user status arc-server
+journalctl --user -u arc-server -f
+```
+
+**نصب از آرشیو ریلیز به‌جای گیت:**
+
+```bash
+curl -fsSL -o arc.tar.gz https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-beta-0.11-source.tar.gz
+tar -xzf arc.tar.gz && cd arc-beta-0.11
+bash scripts/install.sh
+```
+
+**ساخت دستی هسته‌ی بومی** (نیازمند Rust از [rustup.rs](https://rustup.rs) و `gcc` یا `clang`):
+
+```bash
+bash scripts/build-core.sh         # → bin/arc-core
+./bin/arc-core serve --port 8760   # یا فقط ./scripts/start-server.sh
+```
+
+> **روی لینوکس چه چیزهایی کار می‌کند:** هسته‌ی بومی Rust موتور پیش‌فرض است — هر ۴۲ ابزار با `bash` بومی (`shell_run`)، فهرست پردازه‌ها با `ps`، باز کردن با `xdg-open`، کلیپ‌بورد Wayland/X11 (`wl-copy` / `xclip` / `xsel`)، اسکرین‌شات با `gnome-screenshot` / `scrot` / `grim` / ImageMagick، مرورگر Chrome/Chromium/Edge روی CDP، کل ابزارهای وب / بینایی / گیت / حافظه، API وب‌سوکت و رابط کاربری دوزبانه. قابلیت‌های مخصوص ویندوز (درخت UI Automation، نشانگر مجازی، صدای SAPI) خودشان را «در دسترس نیست» اعلام می‌کنند و کرش نمی‌کنند. هسته‌ی پایتون هم به‌عنوان جایگزین باقی می‌ماند (`--engine python`).
+
+#### 🪟 ویندوز — با یک دستور
 
 ```powershell
-# یک دستور در PowerShell: کلون در $HOME\arc و نصب کامل
 irm https://raw.githubusercontent.com/PersianBearStudio/arc-beta-0.11/main/scripts/install.ps1 | iex
 ```
 
@@ -447,33 +566,20 @@ irm https://raw.githubusercontent.com/PersianBearStudio/arc-beta-0.11/main/scrip
 # یا از یک کلون
 git clone https://github.com/PersianBearStudio/arc-beta-0.11.git arc
 cd arc
-.\scripts\install.ps1
-
-# ساخت هسته‌ی بومی Rust (نیازمند Rust + MSVC Build Tools + Windows SDK)
-.\scripts\build-core.ps1
-
-# اجرا — هسته‌ی Rust خودکار ترجیح داده می‌شود
-.\scripts\start-server.ps1
+.\scripts\install.ps1            # venv + وابستگی‌ها + .env + UI + هسته‌ی بومی (با cargo می‌سازد یا نسخه‌ی آماده را دانلود می‌کند)
+.\scripts\start-server.ps1       # هسته‌ی Rust خودکار ترجیح داده می‌شود
 # سپس http://127.0.0.1:8760/ui/ را باز کنید
 ```
 
 `start-server.ps1 -Engine python` هسته‌ی پایتون را اجرا می‌کند؛ `-Restart` سرور در حال اجرا را جایگزین می‌کند و `-Port 8761` پورت را عوض می‌کند.
 
-#### لینوکس و مک
+#### 🍎 مک
 
 ```bash
-git clone https://github.com/PersianBearStudio/arc-beta-0.11.git arc
-cd arc
-bash scripts/install.sh
-
-# اجرای سرور + UI (در این بتا با هسته‌ی پایتون)
-./.venv/bin/python -m arc serve
-# سپس http://127.0.0.1:8760/ui/ را باز کنید
+xcode-select --install    # ابزارهای خط فرمان Xcode (cc، git)
+curl -fsSL https://raw.githubusercontent.com/PersianBearStudio/arc-beta-0.11/main/scripts/install.sh | bash
+cd ~/arc && ./scripts/start-server.sh
 ```
-
-> **پشتیبانی لینوکس/مک:** هسته، همه‌ی ابزارهای غیرویندوزی، API و CLI عادی کار می‌کنند.
-> قابلیت‌های مخصوص ویندوز (UI Automation، نشانگر مجازی، صدای SAPI) خودشان را «در دسترس نیست» گزارش می‌کنند
-> و کرش نمی‌کنند. صدا به PortAudio نیاز دارد (`sudo apt install libportaudio2` / `brew install portaudio`).
 
 #### پوسته‌ی دسکتاپ (اختیاری)
 
@@ -538,15 +644,17 @@ vision    = ["nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"]
 
 | قابلیت | ویندوز ۱۱ | لینوکس | مک |
 | --- | :---: | :---: | :---: |
-| هسته‌ی بومی Rust (`arc-core`) | ✅ | ساخت از سورس | ساخت از سورس |
+| هسته‌ی بومی Rust (`arc-core`) | ✅ آماده + سورس | ✅ آماده + سورس | ✅ سورس |
+| شل | PowerShell + cmd | bash (جایگزین sh) | bash (جایگزین sh) |
 | هسته‌ی پایتون، ماموریت‌ها، حافظه، زمان‌بند | ✅ | ✅ | ✅ |
-| فایل، شل، وب، مرورگر | ✅ | ✅ | ✅ |
+| فایل، وب، گیت، حافظه، مرورگر (CDP) | ✅ | ✅ | ✅ |
+| کلیپ‌بورد | ✅ | ✅ `wl-clipboard` / `xclip` | ✅ `pbcopy` |
+| اسکرین‌شات / بینایی | ✅ | ✅ `gnome-screenshot` / `scrot` / `grim` | ✅ `screencapture` |
 | UI Automation (درخت دسترس‌پذیری) | ✅ | — | — |
 | نشانگر مجازی + ورودی واقعی | ✅ | — | — |
-| اسکرین‌شات / بینایی | ✅ | ✅* | ✅* |
 | صدا (STT / TTS) | ✅ | ✅* | ✅* |
 
-\* نیازمند بسته‌های اختیاری صوت/بینایی که نصب‌کننده نصب می‌کند.
+\* نیازمند بسته‌های اختیاری صوت/بینایی که نصب‌کننده نصب می‌کند. در لینوکس، اسکرین‌شات و کلیپ‌بورد به یکی از ابزارهای جدول بالا نیاز دارند — `install.sh` خودش آن‌ها را بررسی می‌کند.
 
 ### CLI در یک نگاه
 
@@ -560,8 +668,10 @@ vision    = ["nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"]
 | `arc memory` | مشاهده و ویرایش حافظه‌ی بلندمدت |
 | `arc secrets set <name>` | ذخیره‌ی کلید در حافظه‌ی امن سیستم |
 | `arc mission` | مشاهده / ادامه / لغو ماموریت‌ها |
-| `bin\arc-core.exe serve --port 8760` | اجرای مستقیم هسته‌ی بومی Rust |
-| `bin\arc-core.exe chat "…"` | یک نوبت روی هسته‌ی Rust |
+| `bin\arc-core.exe serve --port 8760` | اجرای مستقیم هسته‌ی بومی Rust (ویندوز) |
+| `./bin/arc-core serve --port 8760` | اجرای مستقیم هسته‌ی بومی Rust (لینوکس / مک) |
+| `bin\arc-core.exe chat "…"` | یک نوبت روی هسته‌ی Rust (ویندوز) |
+| `./bin/arc-core chat "…"` | یک نوبت روی هسته‌ی Rust (لینوکس / مک) |
 
 ### امنیت
 

@@ -251,8 +251,8 @@ async fn doctor(State(state): State<Arc<AppState>>) -> Response {
         "browser": {
             "state": if has_browser { "ready" } else { "missing_dependency" },
             "label": "Browser automation",
-            "detail": if has_browser { "Edge/Chrome found; driven over CDP" } else { "no Chromium browser found" },
-            "hint": if has_browser { "" } else { "install Microsoft Edge or Google Chrome" }
+            "detail": if has_browser { "Chrome/Edge/Chromium found; driven over CDP" } else { "no Chromium browser found" },
+            "hint": if has_browser { "" } else if cfg!(windows) { "install Microsoft Edge or Google Chrome" } else if cfg!(target_os = "macos") { "install Google Chrome, Chromium or Microsoft Edge" } else { "install chromium, google-chrome or microsoft-edge" }
         },
         "vision": {
             "state": if settings.vision_allow_cloud_upload && has_key { "ready" } else { "degraded" },
@@ -260,11 +260,11 @@ async fn doctor(State(state): State<Arc<AppState>>) -> Response {
             "detail": if settings.vision_allow_cloud_upload { "screen_capture + screen_describe available" } else { "cloud upload disabled; only screenshots work" },
             "hint": ""
         },
-        "shell": { "state": "ready", "label": "Shell", "detail": "PowerShell and cmd.exe", "hint": "" },
+        "shell": { "state": "ready", "label": "Shell", "detail": if cfg!(windows) { "PowerShell and cmd.exe" } else if cfg!(target_os = "macos") { "bash and zsh" } else { "bash and sh" }, "hint": "" },
     });
     ok_json(json!({
         "generated_at": now(),
-        "environment": { "os": "windows", "workspace": settings.workspace().to_string_lossy(), "engine": "rust" },
+        "environment": { "os": if cfg!(windows) { "windows" } else if cfg!(target_os = "macos") { "macos" } else { "linux" }, "workspace": settings.workspace().to_string_lossy(), "engine": "rust" },
         "capabilities": caps,
         "providers": settings.provider_rows(),
         "tools": { "registered": tools::definitions().len() },
@@ -390,13 +390,20 @@ async fn list_dirs(State(state): State<Arc<AppState>>, Query(query): Params) -> 
         }
     }
     let mut drives: Vec<String> = Vec::new();
-    for letter in b'A'..=b'Z' {
-        let root = format!("{}:\\", letter as char);
-        if std::path::Path::new(&root).exists() {
-            drives.push(root);
+    if cfg!(windows) {
+        for letter in b'A'..=b'Z' {
+            let root = format!("{}:\\", letter as char);
+            if std::path::Path::new(&root).exists() {
+                drives.push(root);
+            }
         }
+    } else {
+        drives.push("/".to_string());
     }
-    let home = std::env::var("USERPROFILE").map(std::path::PathBuf::from).unwrap_or_default();
+    let home = std::env::var("USERPROFILE")
+        .or_else(|_| std::env::var("HOME"))
+        .map(std::path::PathBuf::from)
+        .unwrap_or_default();
     let mut quick: Vec<Value> = Vec::new();
     for (label, candidate) in [
         ("Home", home.clone()),
@@ -848,8 +855,8 @@ async fn security_policy(State(state): State<Arc<AppState>>) -> Response {
     let settings = state.settings.get();
     ok_json(json!({
         "capabilities": {
-            "shell": { "enabled": settings.allow_shell, "description": "run PowerShell and cmd.exe commands" },
-            "browser": { "enabled": settings.allow_browser, "description": "drive Edge/Chrome over CDP" },
+            "shell": { "enabled": settings.allow_shell, "description": if cfg!(windows) { "run PowerShell and cmd.exe commands" } else { "run bash commands" } },
+            "browser": { "enabled": settings.allow_browser, "description": "drive Chrome/Edge/Chromium over CDP" },
             "network": { "enabled": settings.allow_network, "description": "fetch URLs and search the web" },
             "filesystem": { "enabled": true, "description": "read and write files" },
         },

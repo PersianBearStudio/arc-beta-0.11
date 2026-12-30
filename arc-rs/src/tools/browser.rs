@@ -44,13 +44,54 @@ fn find_browser() -> Option<PathBuf> {
             return Some(path);
         }
     }
-    let candidates = [
+    #[cfg(windows)]
+    let candidates: Vec<&str> = vec![
         r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
         r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
         r"C:\Program Files\Google\Chrome\Application\chrome.exe",
         r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
     ];
-    candidates.iter().map(PathBuf::from).find(|p| p.is_file())
+    #[cfg(target_os = "macos")]
+    let candidates: Vec<&str> = vec![
+        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+        "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+        "/Applications/Chromium.app/Contents/MacOS/Chromium",
+        "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
+    ];
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let candidates: Vec<&str> = vec![
+        "/usr/bin/google-chrome",
+        "/usr/bin/google-chrome-stable",
+        "/usr/bin/chromium",
+        "/usr/bin/chromium-browser",
+        "/usr/bin/microsoft-edge",
+        "/usr/bin/microsoft-edge-stable",
+        "/snap/bin/chromium",
+        "/usr/bin/brave-browser",
+    ];
+    if let Some(found) = candidates.iter().map(PathBuf::from).find(|p| p.is_file()) {
+        return Some(found);
+    }
+    // Fall back to PATH lookup (covers Flatpak wrappers, Nix, custom installs, Windows installs).
+    let names = ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "microsoft-edge", "msedge", "chrome"];
+    if let Ok(path_var) = std::env::var("PATH") {
+        for dir in std::env::split_paths(&path_var) {
+            for name in names {
+                let candidate = dir.join(name);
+                if candidate.is_file() {
+                    return Some(candidate);
+                }
+                #[cfg(windows)]
+                {
+                    let exe = dir.join(format!("{name}.exe"));
+                    if exe.is_file() {
+                        return Some(exe);
+                    }
+                }
+            }
+        }
+    }
+    None
 }
 
 async fn free_port() -> u16 {
@@ -64,7 +105,7 @@ async fn free_port() -> u16 {
 
 async fn launch(headless: bool, state: &Arc<AppState>) -> Result<Cdp, String> {
     let exe = find_browser().ok_or_else(|| {
-        "no Chromium browser found (install Microsoft Edge or Google Chrome, or set ARC_BROWSER_PATH)".to_string()
+        "no Chromium browser found (install Microsoft Edge, Google Chrome or Chromium, or set ARC_BROWSER_PATH)".to_string()
     })?;
     let port = free_port().await;
     let profile = state.settings.get().data_dir().join("cache").join("arc-browser");

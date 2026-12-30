@@ -173,7 +173,13 @@ pub async fn run_tests(_state: &Arc<AppState>, tctx: &TurnCtx, args: &Value) -> 
     let timeout_s = arg_u64(args, "timeout_s", 300).clamp(5, 1800);
     let extra = arg_str(args, "args").unwrap_or_default();
     let (program, base_args): (String, Vec<String>) = match arg_str(args, "command").filter(|c| !c.trim().is_empty()) {
-        Some(custom) => ("powershell".into(), vec!["-NoProfile".into(), "-Command".into(), custom]),
+        Some(custom) => {
+            if cfg!(windows) {
+                ("powershell".into(), vec!["-NoProfile".into(), "-Command".into(), custom])
+            } else {
+                ("sh".into(), vec!["-c".into(), custom])
+            }
+        }
         None => {
             if root.join("Cargo.toml").is_file() {
                 ("cargo".into(), vec!["test".into()])
@@ -182,11 +188,17 @@ pub async fn run_tests(_state: &Arc<AppState>, tctx: &TurnCtx, args: &Value) -> 
             } else if root.join("go.mod").is_file() {
                 ("go".into(), vec!["test".into(), "./...".into()])
             } else if root.join("pyproject.toml").is_file() || root.join("pytest.ini").is_file() || root.join("tests").is_dir() {
-                let venv_python = root.join(".venv").join("Scripts").join("python.exe");
+                let venv_python = if cfg!(windows) {
+                    root.join(".venv").join("Scripts").join("python.exe")
+                } else {
+                    root.join(".venv").join("bin").join("python")
+                };
                 let python = if venv_python.is_file() {
                     venv_python.to_string_lossy().to_string()
-                } else {
+                } else if cfg!(windows) {
                     "python".to_string()
+                } else {
+                    "python3".to_string()
                 };
                 (python, vec!["-m".into(), "pytest".into(), "-q".into()])
             } else if root.join("Makefile").is_file() {

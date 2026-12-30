@@ -171,7 +171,7 @@ async def plan(
         log.debug("streaming plan produced no JSON (%s chars); falling back", len(raw_text))
     except PlanInvalid:
         raise
-    except (asyncio.TimeoutError, TimeoutError):
+    except TimeoutError:
         log.warning(
             "planning stream exceeded %.0fs; retrying without hidden reasoning", PLAN_STREAM_TIMEOUT_S
         )

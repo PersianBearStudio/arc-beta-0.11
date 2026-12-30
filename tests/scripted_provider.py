@@ -38,6 +38,9 @@ class ScriptedProvider(Provider):
         self.plan_payload: dict[str, Any] | None = None
         self.verdict_payload: dict[str, Any] | None = None
         self.plan_sequence: list[dict[str, Any]] = []
+        self.decide_sequence: list[dict[str, Any]] = []
+        self._plan_state: dict[str, Any] | None = None
+        self._decide_index = 0
 
     # -- core ---------------------------------------------------------
 
@@ -49,7 +52,12 @@ class ScriptedProvider(Provider):
         if "classify it" in system:
             text = json.dumps(self._understand(user))
         elif "planning a mission" in system:
-            text = json.dumps(self._plan(user))
+            plan = self._plan(user)
+            self._plan_state = plan
+            self._decide_index = 0
+            text = json.dumps(plan)
+        elif "acting half of an autonomous agent" in system:
+            text = json.dumps(self._decision())
         elif "verifying whether a mission succeeded" in system:
             text = json.dumps(self._verdict())
         elif "Decide whether a single step" in system:
@@ -140,6 +148,25 @@ class ScriptedProvider(Provider):
                     "acceptance": "the file exists",
                 },
             ],
+        }
+
+    def _decision(self) -> dict[str, Any]:
+        """One step of the adaptive loop: walk the plan's tasks, then finish."""
+        if self.decide_sequence:
+            return self.decide_sequence.pop(0)
+        tasks = list((self._plan_state or {}).get("tasks") or [])
+        if self._decide_index < len(tasks):
+            task = tasks[self._decide_index]
+            self._decide_index += 1
+            return {
+                "action": "act",
+                "tool": task.get("tool"),
+                "args": dict(task.get("args") or {}),
+                "why": task.get("description") or task.get("title") or "",
+            }
+        return {
+            "action": "finish",
+            "answer": "MISSION REPORT: the requested work finished. See the step log for what ran.",
         }
 
     def _verdict(self) -> dict[str, Any]:
