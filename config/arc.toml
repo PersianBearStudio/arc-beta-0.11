@@ -61,30 +61,15 @@ max_retries = 2
 # a token budget that starves the answer is the worst of both.
 reasoning_effort = "none"
 
-  # ---- Coding specialist: Laguna XS 2.1 ----
-  # Kept in the table but never in the default routing: measured on this account
-  # it needs ~11 s for a tool call, 89 s for a simple math question and 240 s for
-  # a small Python function that still did not run. No vision either (the
-  # endpoint rejects images with "multimodal processing is not enabled").
-  # Reasoning: on NVIDIA NIM the real switch for laguna is
-  # chat_template_kwargs.enable_thinking (reasoning_effort is ignored by this
-  # model): without it the endpoint returns 0 reasoning tokens. With it the model
-  # emits reasoning_content and decides itself how much to think. If the hidden
-  # thinking ever consumes the whole allowance, the manager retries with reasoning
-  # off and a bigger budget. The kernel streams understanding + answer reasoning.
-  [[providers.models]]
-  id = "poolside/laguna-xs-2.1"
-  label = "Laguna XS 2.1"
-  roles = ["reasoning", "coding", "fast"]
-  context_window = 131072
-  max_output_tokens = 8192
-  supports_tools = true
-  supports_streaming = true
-  supports_reasoning = true
-  reasoning_effort = "high"
-  extra_body = { chat_template_kwargs = { enable_thinking = true } }
-  quality = 90
-
+  # ---- Vision + deep thinking: Nemotron 3.5 Super VL 120B ----
+  # The only model on this account with working vision and the deepest thinker
+  # (GPQA-Diamond 89.5), so it owns the vision role and is the first fallback
+  # everywhere else. Slower than Ultra (3.9-7.4 s per reply, 6.5 s for code) and
+  # on the real 42-tool payload it once spent the whole 4000-token budget on
+  # reasoning (41.7 s, empty content, finish=length).
+  # Laguna XS 2.1 was removed from the table: on this account it needed ~11 s
+  # for a tool call, 89 s for a simple math question and 240 s for a small
+  # Python function that still did not run, and it has no vision.
   [[providers.models]]
   id = "nvidia/nemotron-3.5-super-vl-120b-a12b"
   label = "Nemotron 3.5 Super VL 120B (A12B)"
@@ -185,8 +170,9 @@ reasoning_effort = "none"
 # (41.7 s, empty content, finish=length). Qwen4 35B and Lightning 30B follow.
 # Measured dead on this account and therefore never routed: Kimi K3.1 Pro and
 # Step-5-Preview (200 s without a single token), MiniMax M3.1 Flash (timeout),
-# GLM-5.3 Flash (~30 s before headers on every call), Laguna XS 2.1 (240 s),
-# Gemma 3 and Cosmos Reason 2 (404), Ising Calibration (degraded).
+# GLM-5.3 Flash (~30 s before headers on every call), Gemma 3 and Cosmos
+# Reason 2 (404), Ising Calibration (degraded). Laguna XS 2.1 was removed from
+# the table entirely; Super VL took its slot.
 # -----------------------------------------------------------------------------
 [routing]
 reasoning = ["nvidia/nvidia/nemotron-3-ultra-550b-a55b", "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b", "nvidia/qwen/qwen4-35b-a3b", "nvidia/nvidia/nemotron-3.5-lightning-30b-a3b"]
