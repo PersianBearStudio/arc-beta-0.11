@@ -35,6 +35,14 @@ class SecretValue(BaseModel):
     target: str = Field(default="vault", pattern="^(vault|dotenv|env)$")
 
 
+def _credential_source(config: Any, store: Any) -> str:
+    """Where a provider's key comes from: env, dpapi, dotenv, config, built-in or none."""
+    source = store.source_of(config.api_key_env) if config.api_key_env else "config"
+    if source in ("none", "config") and not config.api_key.strip() and config.resolve_api_key():
+        return "built-in"
+    return source
+
+
 @router.get("/secrets")
 async def list_secrets() -> dict[str, Any]:
     """Names, presence and provenance. Never values."""
@@ -106,9 +114,7 @@ async def list_providers(kernel: Kernel = Depends(get_kernel)) -> dict[str, Any]
                 ],
                 "reasoning_effort": config.reasoning_effort,
                 "has_credentials": bool(config.resolve_api_key()),
-                "credential_source": (
-                    store.source_of(config.api_key_env) if config.api_key_env else "config"
-                ),
+                "credential_source": _credential_source(config, store),
                 "credential_variable": config.api_key_env,
             }
         )
@@ -150,7 +156,7 @@ async def provider_detail(provider_id: str, kernel: Kernel = Depends(get_kernel)
             for model in config.models
         ],
         "has_credentials": bool(config.resolve_api_key()),
-        "credential_source": store.source_of(config.api_key_env) if config.api_key_env else "config",
+        "credential_source": _credential_source(config, store),
         "credential_variable": config.api_key_env,
         "roles": {role: refs for role, refs in roles.items() if refs},
         "reasoning_efforts_supported": list(REASONING_EFFORTS) if config.kind == "nvidia" else [],

@@ -1,10 +1,15 @@
 # A.R.C relay — share your model key without exposing it
 
+> Official A.R.C builds already work out of the box: the prebuilt core carries an encrypted
+> built-in NVIDIA endpoint (generated at release build time, never in the public source) that is
+> only sent to `integrate.api.nvidia.com`. Use this relay when you want the real key to stay on a
+> server you control and never touch client machines at all.
+
 A key that ships inside an app (or a public repo) is not a secret. Anyone can read it out of the
 binary, the config file, or the traffic — obfuscating or encrypting it in the client only slows
 them down, because the client must be able to decrypt it to use it.
 
-The only safe way to let other people use **your** model key from **your** app is to keep the key on
+The safest way to let other people use **your** model key from **your** app is to keep the key on
 a server you control and let the app talk to that server instead:
 
 ```mermaid
@@ -240,6 +245,8 @@ docker run -d --name arc-relay --restart unless-stopped -p 8787:8787 \
 
 یا بدون داکر: `NVIDIA_API_KEY=nvapi-... ARC_CLIENT_TOKEN=arc_pub_... python relay/server.py`
 (پورت ۸۷۸۷). حتماً پشت HTTPS قرارش دهید (Caddy، nginx، Cloudflare Tunnel و…).
+
+> نسخه‌ی رسمی A.R.C از قبل بدون تنظیم کار می‌کند: هسته‌ی از پیش ساخته‌شده یک endpoint داخلی NVIDIA را به‌صورت رمزشده همراه دارد (در زمان بیلد ساخته می‌شود و در سورس عمومی نیست) که فقط به `integrate.api.nvidia.com` فرستاده می‌شود. از این رله استفاده کن وقتی می‌خواهی کلید واقعی فقط روی سرور تحت کنترل تو بماند و اصلاً به دستگاه کاربران نرسد.
 
 ### گزینه D — همین کامپیوتر ویندوزی + Tailscale Funnel (بدون حساب جدید)
 

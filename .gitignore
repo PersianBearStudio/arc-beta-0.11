@@ -47,6 +47,9 @@ an
 # python build/ artifact
 /build/
 
+# --- Built-in credential blob (generated at release build time, never committed) ---
+arc/_builtin_key.py
+
 # --- Rust core build output / local binaries ---
 arc-rs/target/
 bin/

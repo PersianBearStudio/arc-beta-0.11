@@ -86,6 +86,7 @@ def isolated_secrets(tmp_path, monkeypatch):
     )
     monkeypatch.setattr("arc.secrets._store", store)
     monkeypatch.delenv("NVIDIA_API_KEY", raising=False)
+    monkeypatch.setattr("arc._builtin._CACHE", "")
     return store
 
 
