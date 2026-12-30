@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::RwLock;
 
-pub const VERSION: &str = "0.11.0b1";
+pub const VERSION: &str = "1.0.0";
 
 #[derive(Clone, Debug)]
 pub struct ModelCfg {

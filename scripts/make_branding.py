@@ -144,9 +144,9 @@ def banner() -> Image.Image:
     line = "local-first desktop agent  ·  Windows  ·  Linux  ·  macOS"
     draw.text((100, 312), line, font=small, fill=(120, 132, 150))
 
-    # beta pill
+    # version pill
     pill_font = load_font(22)
-    label = "beta 0.11"
+    label = "v1.0.0"
     pb = draw.textbbox((0, 0), label, font=pill_font)
     pw = pb[2] - pb[0] + 34
     ph = pb[3] - pb[1] + 18

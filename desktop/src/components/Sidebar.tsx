@@ -60,7 +60,7 @@ export function Sidebar({
     return buckets.filter((bucket) => bucket.rows.length > 0);
   }, [filtered, t]);
 
-  const version = state.health?.version ? `v${state.health.version.split(".").slice(0, 2).join(".")}` : "v0.11";
+  const version = state.health?.version ? `v${state.health.version.split(".").slice(0, 2).join(".")}` : "v1.0";
   const modelName = useMemo(() => {
     const lead =
       state.routing?.roles?.reasoning?.[0]?.ref ??
