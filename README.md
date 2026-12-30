@@ -292,6 +292,7 @@ flowchart LR
 
 - Deploy it on **Cloudflare Workers** (free) or your own server with Docker — see [`relay/README.md`](relay/README.md) for the exact commands.
 - No Cloudflare account? On any Linux server with a public IP, one command installs it as a service: `curl -fsSL https://raw.githubusercontent.com/PersianBearStudio/arc-beta-0.11/main/scripts/install-relay.sh | bash` (prints the relay URL and client token; add `relay/Caddyfile.example` for HTTPS).
+- Or host it on your own Windows PC and publish it with Tailscale Funnel: `scripts\start-relay.ps1` + `tailscale funnel --bg 8787` (see `relay/README.md` → Option D).
 - Point the app at it: `python scripts/configure_relay.py --url https://arc-relay.<you>.workers.dev --token <client-token>` and commit `config/arc.toml`. It adds an `arc` provider and appends it to `[routing]` as a fallback.
 - Anyone who brings their own `NVIDIA_API_KEY` keeps talking to NVIDIA directly; everyone else automatically falls through to the relay (providers without a key are skipped).
 
@@ -646,6 +647,7 @@ vision    = ["nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"]
 
 - روی **Cloudflare Workers** (رایگان) یا سرور خودتان با Docker بالا بیاورید — دستورهای دقیق در [`relay/README.md`](relay/README.md).
 - حساب Cloudflare نداری؟ روی هر سرور لینوکسی با IP عمومی، یک دستور آن را به‌صورت سرویس نصب می‌کند: `curl -fsSL https://raw.githubusercontent.com/PersianBearStudio/arc-beta-0.11/main/scripts/install-relay.sh | bash` (آدرس رله و توکن کلاینت را چاپ می‌کند؛ برای HTTPS از `relay/Caddyfile.example` استفاده کن).
+- یا رله را روی همین کامپیوتر ویندوزی اجرا و با Tailscale Funnel عمومی کن: `scripts\start-relay.ps1` + `tailscale funnel --bg 8787` (بخش Option D در `relay/README.md`).
 - اپ را به آن وصل کنید: `python scripts/configure_relay.py --url https://arc-relay.<you>.workers.dev --token <client-token>` و `config/arc.toml` را commit کنید. این اسکریپت یک provider با شناسه‌ی `arc` اضافه می‌کند و آن را به‌عنوان fallback در `[routing]` می‌گذارد.
 - هر کس کلید `NVIDIA_API_KEY` خودش را داشته باشد مستقیم با NVIDIA حرف می‌زند؛ بقیه خودکار به رله می‌روند (provider بدون کلید رد می‌شود).
 

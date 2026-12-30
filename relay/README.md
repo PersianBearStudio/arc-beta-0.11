@@ -111,6 +111,24 @@ Environment variables for `relay/server.py`:
 | `ARC_DAILY_PER_IP` | `200` | requests per IP per day |
 | `ARC_DAILY_GLOBAL` | `2000` | requests across all IPs per day |
 
+## Option D — this Windows PC + Tailscale Funnel (no new account)
+
+If you already run Tailscale on the PC that hosts A.R.C, you can serve the relay from that PC with a
+stable HTTPS URL and no extra hosting account:
+
+```powershell
+# 1. one-time: enable Funnel for this node (the owner clicks the link Tailscale prints)
+tailscale funnel --bg 8787
+#    -> https://<machine>.<tailnet>.ts.net   (HTTPS is automatic)
+
+# 2. start the relay (reads data\relay\relay.env, hidden process, waits for /health)
+.\scripts\start-relay.ps1            # -Restart to replace, .\scripts\stop-relay.ps1 to stop
+```
+
+`data\relay\relay.env` (git-ignored) holds `NVIDIA_API_KEY`, `ARC_CLIENT_TOKEN`, `ARC_PORT` and the
+limits. The relay runs as long as the PC and Tailscale are on — the same condition your A.R.C server
+already has. Point the app at the public URL with `scripts/configure_relay.py`.
+
 ## Verify
 
 ```bash
@@ -222,6 +240,24 @@ docker run -d --name arc-relay --restart unless-stopped -p 8787:8787 \
 
 یا بدون داکر: `NVIDIA_API_KEY=nvapi-... ARC_CLIENT_TOKEN=arc_pub_... python relay/server.py`
 (پورت ۸۷۸۷). حتماً پشت HTTPS قرارش دهید (Caddy، nginx، Cloudflare Tunnel و…).
+
+### گزینه D — همین کامپیوتر ویندوزی + Tailscale Funnel (بدون حساب جدید)
+
+اگر Tailscale روی کامپیوتری که A.R.C را اجرا می‌کند نصب است، می‌توانی رله را از همان کامپیوتر با یک
+آدرس HTTPS ثابت و بدون هیچ حساب hosting جدیدی سرو کنی:
+
+```powershell
+# ۱. یک‌بار: فعال‌کردن Funnel برای این دستگاه (مالک tailnet لینکی را که Tailscale چاپ می‌کند باز می‌کند)
+tailscale funnel --bg 8787
+#    -> https://<machine>.<tailnet>.ts.net   (HTTPS خودکار است)
+
+# ۲. اجرای رله (از data\relay\relay.env می‌خواند، مخفی اجرا می‌شود، منتظر /health می‌ماند)
+.\scripts\start-relay.ps1            # برای جایگزینی: -Restart · برای توقف: .\scripts\stop-relay.ps1
+```
+
+فایل `data\relay\relay.env` (git-ignored) شامل `NVIDIA_API_KEY`، `ARC_CLIENT_TOKEN`، `ARC_PORT` و
+محدودیت‌هاست. رله تا وقتی کامپیوتر و Tailscale روشن باشند کار می‌کند — همان شرطی که سرور A.R.C خودت
+هم دارد. با `scripts/configure_relay.py` اپ را به آدرس عمومی وصل کن.
 
 ### تست سریع
 
