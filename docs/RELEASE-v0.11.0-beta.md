@@ -24,23 +24,23 @@
 | --- | --- | --- |
 | [`arc-core-windows-x64.exe`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-core-windows-x64.exe) — prebuilt native core for Windows | 8.6 MB | `ec656f33…4da10817` |
 | [`arc-core-linux-x64`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-core-linux-x64) — prebuilt native core for Linux x86-64 (glibc ≥ 2.31) | 7.6 MB | `d2d4737f…020a4cbe` |
-| [`install.ps1`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/install.ps1) — Windows one-command installer | 5 KB | `9af7b9ce…1eeb7fea` |
-| [`install.sh`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/install.sh) — Linux / macOS one-command installer | 12 KB | `7bed3278…41c81f2e` |
-| [`arc-beta-0.11-source.tar.gz`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-beta-0.11-source.tar.gz) — full source + prebuilt UI | 2.3 MB | `a062bd91…4e88157c` |
-| [`arc-beta-0.11-source.zip`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-beta-0.11-source.zip) — full source + prebuilt UI | 2.4 MB | `14896509…f3754a17` |
-| [`arc_kernel-0.11.0b1-py3-none-any.whl`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc_kernel-0.11.0b1-py3-none-any.whl) — Python kernel wheel | 343 KB | `49344d8d…66248cb8` |
+| [`install.ps1`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/install.ps1) — Windows one-command installer | 5 KB | `34d9ffa3…ccd81655` |
+| [`install.sh`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/install.sh) — Linux / macOS one-command installer | 13 KB | `cdd2ee7f…91874f3d` |
+| [`arc-beta-0.11-source.tar.gz`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-beta-0.11-source.tar.gz) — full source + prebuilt UI | 2.3 MB | `c5d7c5d8…92b70b07` |
+| [`arc-beta-0.11-source.zip`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-beta-0.11-source.zip) — full source + prebuilt UI | 2.4 MB | `84ac9387…c8074124` |
+| [`arc_kernel-0.11.0b1-py3-none-any.whl`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc_kernel-0.11.0b1-py3-none-any.whl) — Python kernel wheel | 343 KB | `1def6055…f2c915a7` |
 
 <details>
 <summary>Full checksums</summary>
 
 ```text
-a062bd91a7f20527a1b9379f396ff8ae11e1448d84d5b893257c7d004e88157c  arc-beta-0.11-source.tar.gz
-14896509e0aa198a2f537e8de3a4503bdefeee810978ce8cf25b6982f3754a17  arc-beta-0.11-source.zip
+c5d7c5d81d140ab15034e89ae3dbc9cc6bc3865bf9db590debe1c10692b70b07  arc-beta-0.11-source.tar.gz
+84ac93871211b961fbe3245044d95744dcfa1e6abda58a05134d9c41c8074124  arc-beta-0.11-source.zip
 d2d4737fd22dd87f9466f97dbfd22c8d3fe07f0e349cc849d080e8bd020a4cbe  arc-core-linux-x64
 ec656f33819513af9a44e6017277ad30c4d1df9627570435c2b00be64da10817  arc-core-windows-x64.exe
-49344d8d8df3d834c0950506010187f4cf575420120604cb8211467566248cb8  arc_kernel-0.11.0b1-py3-none-any.whl
-9af7b9ce50dd374b45ca6689b0c2a4ea6f0eed6e3d52da17cf3c12bf1eeb7fea  install.ps1
-7bed32781d4b1b4b3f78b0ae3dc024951798e64d539aed140827203b41c81f2e  install.sh
+1def60559e6449160479bcc7c0e514087c325814e1ae3b83d88282abf2c915a7  arc_kernel-0.11.0b1-py3-none-any.whl
+34d9ffa3b9c1d3e8f13ecd293f1eea1fa760b3c59cd218088551d5cfccd81655  install.ps1
+cdd2ee7f7d9e6d7f6c1ad5c67fddb8e7d83359b6277a5c591a579f4e91874f3d  install.sh
 ```
 </details>
 
@@ -108,23 +108,23 @@ Then open **http://127.0.0.1:8760/ui/** and add your model key (`NVIDIA_API_KEY`
 | --- | --- | --- |
 | [`arc-core-windows-x64.exe`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-core-windows-x64.exe) | 8.6 MB | `ec656f33…4da10817` |
 | [`arc-core-linux-x64`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-core-linux-x64) | 7.6 MB | `d2d4737f…020a4cbe` |
-| [`install.ps1`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/install.ps1) | 5 KB | `9af7b9ce…1eeb7fea` |
-| [`install.sh`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/install.sh) | 12 KB | `7bed3278…41c81f2e` |
-| [`arc-beta-0.11-source.tar.gz`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-beta-0.11-source.tar.gz) | 2.3 MB | `a062bd91…4e88157c` |
-| [`arc-beta-0.11-source.zip`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-beta-0.11-source.zip) | 2.4 MB | `14896509…f3754a17` |
-| [`arc_kernel-0.11.0b1-py3-none-any.whl`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc_kernel-0.11.0b1-py3-none-any.whl) | 343 KB | `49344d8d…66248cb8` |
+| [`install.ps1`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/install.ps1) | 5 KB | `34d9ffa3…ccd81655` |
+| [`install.sh`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/install.sh) | 13 KB | `cdd2ee7f…91874f3d` |
+| [`arc-beta-0.11-source.tar.gz`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-beta-0.11-source.tar.gz) | 2.3 MB | `c5d7c5d8…92b70b07` |
+| [`arc-beta-0.11-source.zip`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc-beta-0.11-source.zip) | 2.4 MB | `84ac9387…c8074124` |
+| [`arc_kernel-0.11.0b1-py3-none-any.whl`](https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v0.11.0-beta/arc_kernel-0.11.0b1-py3-none-any.whl) | 343 KB | `1def6055…f2c915a7` |
 
 <details>
 <summary>چک‌سام کامل</summary>
 
 ```text
-a062bd91a7f20527a1b9379f396ff8ae11e1448d84d5b893257c7d004e88157c  arc-beta-0.11-source.tar.gz
-14896509e0aa198a2f537e8de3a4503bdefeee810978ce8cf25b6982f3754a17  arc-beta-0.11-source.zip
+c5d7c5d81d140ab15034e89ae3dbc9cc6bc3865bf9db590debe1c10692b70b07  arc-beta-0.11-source.tar.gz
+84ac93871211b961fbe3245044d95744dcfa1e6abda58a05134d9c41c8074124  arc-beta-0.11-source.zip
 d2d4737fd22dd87f9466f97dbfd22c8d3fe07f0e349cc849d080e8bd020a4cbe  arc-core-linux-x64
 ec656f33819513af9a44e6017277ad30c4d1df9627570435c2b00be64da10817  arc-core-windows-x64.exe
-49344d8d8df3d834c0950506010187f4cf575420120604cb8211467566248cb8  arc_kernel-0.11.0b1-py3-none-any.whl
-9af7b9ce50dd374b45ca6689b0c2a4ea6f0eed6e3d52da17cf3c12bf1eeb7fea  install.ps1
-7bed32781d4b1b4b3f78b0ae3dc024951798e64d539aed140827203b41c81f2e  install.sh
+1def60559e6449160479bcc7c0e514087c325814e1ae3b83d88282abf2c915a7  arc_kernel-0.11.0b1-py3-none-any.whl
+34d9ffa3b9c1d3e8f13ecd293f1eea1fa760b3c59cd218088551d5cfccd81655  install.ps1
+cdd2ee7f7d9e6d7f6c1ad5c67fddb8e7d83359b6277a5c591a579f4e91874f3d  install.sh
 ```
 </details>
 
