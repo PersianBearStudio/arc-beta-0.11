@@ -5442,3 +5442,31 @@ body::after {
     animation: none !important;
   }
 }
+
+/* Voice picker: many voices + custom Piper import */
+.voice-pick-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 2px 0 8px; }
+.voice-pick-title { font-size: 11.5px; font-weight: 700; color: var(--text-2); letter-spacing: 0.02em; }
+.voice-add-btn { display: inline-flex; align-items: center; gap: 5px; }
+.voice-add-btn.on { border-color: rgba(46, 230, 214, 0.55); color: #9ffcf3; background: rgba(46, 230, 214, 0.1); }
+.voice-card.custom { border-color: rgba(139, 92, 246, 0.28); }
+.voice-card.custom.on { border-color: rgba(139, 92, 246, 0.62); box-shadow: 0 10px 26px -18px rgba(139, 92, 246, 0.9), inset 0 0 0 1px rgba(139, 92, 246, 0.2); }
+.voice-card-name em.custom { color: #f5edff; background: linear-gradient(135deg, rgba(139, 92, 246, 0.9), rgba(217, 70, 239, 0.78)); }
+.voice-card-del { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 50%; border: 1px solid rgba(255, 255, 255, 0.1); background: rgba(255, 255, 255, 0.02); color: var(--text-3); cursor: pointer; transition: all 150ms ease; }
+.voice-card-del:hover { color: #fecdd3; border-color: rgba(244, 63, 94, 0.5); background: rgba(244, 63, 94, 0.12); }
+.voice-import { margin: 0 0 10px; padding: 12px; border-radius: 14px; border: 1px solid rgba(139, 92, 246, 0.3); background: linear-gradient(150deg, rgba(139, 92, 246, 0.1), rgba(46, 230, 214, 0.05)); display: flex; flex-direction: column; gap: 10px; }
+.voice-import-head { display: flex; flex-direction: column; gap: 3px; }
+.voice-import-head b { font-size: 12px; color: var(--text); }
+.voice-import-head em { font-style: normal; font-size: 10.5px; color: var(--text-3); line-height: 1.6; }
+.voice-import-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
+.voice-import-grid > label { grid-column: span 2; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.voice-import-grid > label.voice-import-file { grid-column: span 3; }
+.voice-import-grid > label > span { font-size: 10px; color: var(--text-3); }
+.voice-import-grid .input { width: 100%; min-width: 0; }
+.voice-import-file input[type="file"] { font-size: 10.5px; color: var(--text-2); max-width: 100%; }
+.voice-import-file em { font-style: normal; font-size: 10px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.voice-import-error { font-size: 10.5px; color: #fecdd3; }
+.voice-import-actions { display: flex; gap: 8px; align-items: center; }
+@media (max-width: 720px) {
+  .voice-import-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .voice-import-grid > label, .voice-import-grid > label.voice-import-file { grid-column: span 2; }
+}

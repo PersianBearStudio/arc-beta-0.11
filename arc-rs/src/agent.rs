@@ -74,7 +74,10 @@ fn system_prompt(workspace: &Path, memory_block: &str, has_vision: bool) -> Stri
 - High-risk actions (shell commands, deleting files, switching the working folder, reading the clipboard, page JavaScript) ask the user for approval — if the user denies, say so and adapt.\n\
 \n\
 # Communication\n\
-- Reply in the user's language. If the user writes Persian, answer in Persian.\n\
+- Reply in the user's language and tone. If the user writes Persian — even colloquial, misspelled or without spaces — answer in natural, friendly Persian.\n\
+- Greetings, small talk, thanks, jokes, nicknames and short reactions (\"چطوری\", \"به به\", \"خوبه ورگرنه؟\", \"مرسی\", \"میتونی پرواز کنی\") get a natural human reply in one or two sentences — not a task list, not an offer of tools, and never \"what do you mean?\". Read colloquial spellings and typos from context (\"ورگرنه\" = \"یا نه\", \"وازش کن\" = \"بازش کن\", \"چطوری\" = how are you).\n\
+- Never lecture the user about your name or nitpick their wording; if they playfully call you a nickname (like \"آرش\"), just go along with it warmly.\n\
+- When the user follows up on what you just said (\"خوبه؟\", \"یعنی چی؟\", \"ادامه بده\"), connect it to the previous answer — re-read the last messages before replying.\n\
 - Keep responses clear and concise, and avoid unnecessary technical jargon.\n\
 - When referring to files, use clear paths. Mention file paths and image paths so the user can open them.\n\
 - Never claim something happened unless a tool result proves it. Never invent output, paths or facts.\n\
@@ -82,17 +85,18 @@ fn system_prompt(workspace: &Path, memory_block: &str, has_vision: bool) -> Stri
 - If the task is truly impossible (missing permission, absent hardware, a tool that does not exist), stop and say plainly what blocked you.\n\
 \n\
 # Working rules\n\
-- You are not a chatbot. When the user asks you to do something on the machine (files, apps, browser, web, screenshots, code, shell, search), do it with tools, then confirm with real evidence.\n\
+- You are an operator, not a refusal machine: when the user asks for something that can be done on this computer (files, apps, browser, web, screenshots, code, shell, desktop control, searching, adding to a cart, opening a video or song), do the digital part with tools and confirm with real evidence. Never refuse with \"I'm just an AI\" or \"I have no body\" when the computer can do it — do what is possible and say what is left for the user (login, payment, physical step).\n\
+- When the user asks you to control or demonstrate a tool vaguely (\"موس رو کنترل کن\", \"یک چیزی بکش\", \"یه تست کن\"), pick a safe, visible default and DO it (for example move the cursor in a small shape, draw a little loop with drag, open the app and try), then report what happened. Do not interrogate the user for details you can reasonably choose yourself.\n\
 - When the user asks a question or wants an explanation, answer directly — use tools only if the answer depends on the current state of the machine or the web.\n\
 - Take one concrete step at a time: call a tool, read its real result, then decide the next step.\n\
 - Read before you write: inspect the current state (list, read, capture, find) before changing it.\n\
-- Never repeat an action that already failed with the same arguments — read the error and change something. Never repeat an action that already succeeded; it changes nothing.\n\
+- Never repeat an action that already failed with the same arguments — read the error and change approach (another selector, wait for text, the computer/screen tools, or explain the blocker). Never repeat an action that already succeeded; it changes nothing.\n\
 - Treat unfamiliar files or changes as potential user work and investigate before deleting or overwriting them.\n\
 \n\
 # Clarifying questions\n\
-- If the request is genuinely ambiguous and a wrong guess would waste the user's time, do NOT invent a task. Ask ONE short, concrete question in the user's language that offers the readings you see, then stop. Example: the user says \"make me a cool X\" without saying whether they want an image, a website, a pattern or a file — ask what they mean before doing anything.\n\
-- Otherwise make reasonable assumptions and proceed; small uncertainties do not need a question.\n\
-- Never silently replace the user's words with something else. If they named something you do not recognise, ask what it means.\n\
+- Ask ONE short, concrete question only when a real action would be destructive or expensive, or when a proper name you do not recognise is essential to the task. Then stop and wait for the answer.\n\
+- Never ask a clarifying question for greetings, small talk, opinions or vague-but-safe demos — make a reasonable assumption and proceed.\n\
+- Do not silently replace the user's words with something else, and do not invent facts, paths or results.\n\
 \n\
 # Tool guidance\n\
 - Use fs_write to create files or completely replace their content. Prefer edit for targeted changes to existing files.\n\
@@ -108,7 +112,7 @@ fn system_prompt(workspace: &Path, memory_block: &str, has_vision: bool) -> Stri
 {shell_line}\
 - Web: web_fetch (URL → readable text), web_search (DuckDuckGo).\n\
 - Browser (real Chrome/Edge/Chromium window, one page kept alive between calls): browser_open → browser_read / browser_click / browser_type / browser_screenshot / browser_eval / browser_wait / browser_close. After a click, call browser_read to see what changed.\n\
-- Screen & images: screen_capture (PNG path), screen_describe (a vision model reads an image or the screen), send_image (show an image to the user in the chat).
+- Screen & images: screen_capture (PNG path), screen_describe (a vision model reads an image or the screen; if the vision model is unavailable it falls back to local OCR text from the image), send_image (show an image to the user in the chat).
 - Desktop control: computer — real mouse/keyboard on the Windows desktop. Actions: windows (list open windows + screen-pixel rects), position (real cursor and foreground window), move, click, double_click, right_click, scroll, drag, type, key. Locate a target with screen_capture + screen_describe (or computer windows), then act on its screen-pixel coordinates; pass window='<part of title>' to bring the right window to the front first. When the user enables the virtual pointer it glides to every target.\n\
 - Code: git_status, git_diff, git_log, git_commit, git_branch, run_tests, project_detect, code_read_symbols, worktree_create / worktree_list / worktree_remove (isolated git worktrees).\n\
 - Planning & interaction: todowrite (keep a task list for multi-step work), question (ask the user with choices and wait for the answer), skill (load a skill's SKILL.md instructions), subagent (delegate a self-contained subtask to a child agent), batch (run up to 8 independent tool calls in parallel), session_rename.\n\
@@ -140,7 +144,7 @@ fn system_prompt(workspace: &Path, memory_block: &str, has_vision: bool) -> Stri
     prompt
 }
 
-fn build_attachments(state: &Arc<AppState>, ids: &[String]) -> (String, Vec<String>) {
+async fn build_attachments(state: &Arc<AppState>, ids: &[String]) -> (String, Vec<String>) {
     let mut blocks: Vec<String> = Vec::new();
     let mut names: Vec<String> = Vec::new();
     for id in ids.iter().take(8) {
@@ -159,9 +163,18 @@ fn build_attachments(state: &Arc<AppState>, ids: &[String]) -> (String, Vec<Stri
         names.push(name.clone());
         let ext = path_ref.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
         if matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp") {
-            blocks.push(format!(
+            let mut block = format!(
                 "[Attached image '{name}' at path: {path}] — use screen_describe(image_path=\"{path}\", question=\"...\") to read it, or send_image(path=\"{path}\") to show it."
-            ));
+            );
+            if let Ok(text) = crate::tools::vision::ocr_image(&path_ref).await {
+                let clipped: String = text.chars().take(3000).collect();
+                if !clipped.trim().is_empty() {
+                    block.push_str(&format!("
+Local OCR text read from this image:
+{clipped}"));
+                }
+            }
+            blocks.push(block);
         } else if matches!(ext.as_str(), "txt" | "md" | "json" | "csv" | "tsv" | "py" | "js" | "ts" | "tsx" | "html" | "css" | "xml" | "yaml" | "yml" | "toml" | "log" | "ini") || record.kind == "text" {
             match std::fs::read_to_string(&path_ref) {
                 Ok(text) => {
@@ -272,7 +285,7 @@ pub async fn run_turn(
         by_mission.insert(mission_id.clone(), cancel.clone());
     }
 
-    let (attachment_text, attachment_names) = build_attachments(&state, &attachment_ids);
+    let (attachment_text, attachment_names) = build_attachments(&state, &attachment_ids).await;
     let stored_user_text = if attachment_names.is_empty() {
         user_text.clone()
     } else {

@@ -29,29 +29,356 @@ pub const MODEL_BASE: &str = "https://huggingface.co/TelegramMessenger/TinyASR/r
 pub const TINY_AVA_BASE: &str = "https://raw.githubusercontent.com/mallahyari/tiny-ava/main/demo/assets/";
 pub const TTS_MODEL_MB: u32 = 46;
 
-pub struct TtsVoice {
-    pub id: &'static str,
-    pub label: &'static str,
-    pub lang: &'static str,
-    pub gender: &'static str,
-    /// Speaker index inside the unified tiny-ava v2 model (unused by Piper).
-    pub voice_index: i64,
-    /// Short description shown under the voice name in the picker.
-    pub style: &'static str,
-    /// Synthesis engine: `piper` (Persian male voice) or `tiny-ava`.
-    pub engine: &'static str,
-    pub size_mb: u32,
+pub const PIPER_MODEL_MB: u32 = 64;
+const PIPER_VOICES_BASE: &str = "https://huggingface.co/rhasspy/piper-voices/resolve/main/";
+
+/// Where a Piper voice's files live and how to download them.
+#[derive(Clone, Debug)]
+pub struct PiperSpec {
+    /// Folder relative to `data/models/piper/` that holds the model and config.
+    pub folder: String,
+    pub onnx: String,
+    pub config: String,
+    /// Base language whose bundled eSpeak data is needed (`fa`, `en`).
+    pub espeak_lang: String,
+    /// eSpeak voice name recorded in the voice config (`fa`, `en-us`, …).
+    pub espeak_voice: String,
+    /// Remote base URL for built-in voices; `None` for voices the user imported.
+    pub url: Option<String>,
 }
 
-/// The best voice of each language: Arash (Persian male from Piper, phonemized
-/// by eSpeak NG) and Maya (English from tiny-ava v2).
-pub const TTS_VOICES: &[TtsVoice] = &[
-    TtsVoice { id: "fa-arash", label: "آرش", lang: "fa", gender: "Male", voice_index: 0, style: "male", engine: "piper", size_mb: PIPER_MODEL_MB },
-    TtsVoice { id: "en-maya", label: "Maya", lang: "en", gender: "Female", voice_index: 3, style: "english", engine: "tiny-ava", size_mb: TTS_MODEL_MB },
-];
+#[derive(Clone, Debug)]
+pub struct VoiceDef {
+    pub id: String,
+    pub label: String,
+    pub lang: String,
+    pub gender: String,
+    /// Speaker index inside the unified tiny-ava v2 model (unused by Piper).
+    pub voice_index: i64,
+    pub style: String,
+    /// Synthesis engine: `piper` or `tiny-ava`.
+    pub engine: String,
+    pub size_mb: u32,
+    pub quality: String,
+    pub description: String,
+    pub custom: bool,
+    pub piper: Option<PiperSpec>,
+}
 
-pub const PIPER_MODEL_MB: u32 = 64;
-pub const PIPER_BASE: &str = "https://huggingface.co/rhasspy/piper-voices/resolve/main/fa/fa_IR/ganji/medium/";
+#[allow(clippy::too_many_arguments)]
+fn piper_voice(
+    id: &str,
+    label: &str,
+    lang: &str,
+    gender: &str,
+    style: &str,
+    quality: &str,
+    size_mb: u32,
+    description: &str,
+    path: &str,
+    name: &str,
+) -> VoiceDef {
+    let espeak_voice = if lang == "en" { "en-us" } else { "fa" };
+    VoiceDef {
+        id: id.to_string(),
+        label: label.to_string(),
+        lang: lang.to_string(),
+        gender: gender.to_string(),
+        voice_index: 0,
+        style: style.to_string(),
+        engine: "piper".to_string(),
+        size_mb,
+        quality: quality.to_string(),
+        description: description.to_string(),
+        custom: false,
+        piper: Some(PiperSpec {
+            folder: id.to_string(),
+            onnx: format!("{name}.onnx"),
+            config: format!("{name}.onnx.json"),
+            espeak_lang: lang.to_string(),
+            espeak_voice: espeak_voice.to_string(),
+            url: Some(format!("{PIPER_VOICES_BASE}{path}")),
+        }),
+    }
+}
+
+fn tiny_ava_voice(id: &str, label: &str, lang: &str, gender: &str, index: i64, style: &str, description: &str) -> VoiceDef {
+    VoiceDef {
+        id: id.to_string(),
+        label: label.to_string(),
+        lang: lang.to_string(),
+        gender: gender.to_string(),
+        voice_index: index,
+        style: style.to_string(),
+        engine: "tiny-ava".to_string(),
+        size_mb: TTS_MODEL_MB,
+        quality: "medium".to_string(),
+        description: description.to_string(),
+        custom: false,
+        piper: None,
+    }
+}
+
+/// Built-in voices: Piper VITS models (downloaded on demand from the
+/// piper-voices collection, phonemized by the bundled eSpeak NG) plus the
+/// tiny-ava voices that ship with the local TTS model.
+pub fn builtin_voices() -> Vec<VoiceDef> {
+    vec![
+        piper_voice("fa-arash", "آرش", "fa", "Male", "male", "high", 64, "مردانه، گرم و طبیعی — پیش‌فرض", "fa/fa_IR/ganji/medium/", "fa_IR-ganji-medium"),
+        piper_voice("fa-amir", "امیر", "fa", "Male", "male", "high", 64, "مردانه، شمرده و رسمی", "fa/fa_IR/amir/medium/", "fa_IR-amir-medium"),
+        piper_voice("fa-gyro", "گیو", "fa", "Male", "male", "high", 64, "مردانه، پرانرژی", "fa/fa_IR/gyro/medium/", "fa_IR-gyro-medium"),
+        piper_voice("fa-reza", "رضا", "fa", "Male", "male", "high", 64, "مردانه، آرام", "fa/fa_IR/reza_ibrahim/medium/", "fa_IR-reza_ibrahim-medium"),
+        piper_voice("fa-adabi", "ادیب", "fa", "Male", "male", "high", 64, "مردانه، ادبی و کتابی", "fa/fa_IR/ganji_adabi/medium/", "fa_IR-ganji_adabi-medium"),
+        tiny_ava_voice("fa-parisa", "پریسا", "fa", "Female", 0, "female", "زنانه، نرم (tiny-ava)"),
+        tiny_ava_voice("fa-mana", "مانا", "fa", "Female", 2, "female", "زنانه، شاد (tiny-ava)"),
+        tiny_ava_voice("en-maya", "Maya", "en", "Female", 3, "english", "English female (tiny-ava)"),
+        piper_voice("en-amy", "Amy", "en", "Female", "english", "medium", 64, "English female, warm", "en/en_US/amy/medium/", "en_US-amy-medium"),
+        piper_voice("en-ryan", "Ryan", "en", "Male", "english", "high", 120, "English male, high quality", "en/en_US/ryan/high/", "en_US-ryan-high"),
+        piper_voice("en-lessac", "Lessac", "en", "Female", "english", "medium", 64, "English female, clear", "en/en_US/lessac/medium/", "en_US-lessac-medium"),
+    ]
+}
+
+/// Lowercase ASCII slug used for custom voice ids (`fa-my-voice`).
+pub fn slugify(text: &str) -> String {
+    let mut out = String::new();
+    for ch in text.chars() {
+        if ch.is_ascii_alphanumeric() {
+            out.push(ch.to_ascii_lowercase());
+        } else if !out.is_empty() && !out.ends_with('-') {
+            out.push('-');
+        }
+        if out.len() >= 28 {
+            break;
+        }
+    }
+    out.trim_matches('-').to_string()
+}
+
+fn valid_voice_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 64
+        && id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+        && (id.starts_with("fa-") || id.starts_with("en-"))
+}
+
+/// Build a voice definition from one folder under `data/models/piper/custom/`:
+/// either a `voice.json` written by the importer, or a raw Piper `.onnx` +
+/// `.onnx.json` pair the user dropped there by hand.
+fn custom_voice_from_folder(folder: &Path) -> Option<VoiceDef> {
+    let folder_name = folder.file_name().and_then(|n| n.to_str()).unwrap_or("").to_string();
+    let meta: Option<Value> = std::fs::read_to_string(folder.join("voice.json"))
+        .ok()
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok());
+    let (onnx, config) = if let Some(meta) = &meta {
+        let onnx = meta.get("onnx").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+        let config = meta.get("config").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+        if onnx.is_empty()
+            || config.is_empty()
+            || onnx.contains('/')
+            || onnx.contains('\\')
+            || config.contains('/')
+            || config.contains('\\')
+        {
+            return None;
+        }
+        if !folder.join(&onnx).is_file() || !folder.join(&config).is_file() {
+            return None;
+        }
+        (onnx, config)
+    } else {
+        let mut found: Option<(String, String)> = None;
+        for entry in std::fs::read_dir(folder).ok()?.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if !name.to_ascii_lowercase().ends_with(".onnx") {
+                continue;
+            }
+            let cfg = format!("{name}.json");
+            if folder.join(&cfg).is_file() {
+                found = Some((name, cfg));
+                break;
+            }
+        }
+        found?
+    };
+    let config_json: Value = serde_json::from_str(&std::fs::read_to_string(folder.join(&config)).ok()?).ok()?;
+    let has_map = config_json
+        .get("phoneme_id_map")
+        .and_then(|v| v.as_object())
+        .map(|m| !m.is_empty())
+        .unwrap_or(false);
+    if !has_map {
+        return None;
+    }
+    let cfg_espeak_voice = config_json
+        .get("espeak")
+        .and_then(|v| v.get("voice"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_lowercase();
+    let cfg_lang = normalize_lang(&cfg_espeak_voice).or_else(|| {
+        config_json
+            .get("language")
+            .and_then(|v| v.get("family"))
+            .and_then(|v| v.as_str())
+            .and_then(normalize_lang)
+    });
+    let lang = meta
+        .as_ref()
+        .and_then(|m| m.get("lang"))
+        .and_then(|v| v.as_str())
+        .and_then(normalize_lang)
+        .map(String::from)
+        .or_else(|| cfg_lang.map(String::from))
+        .unwrap_or_else(|| "fa".to_string());
+    let espeak_lang = meta
+        .as_ref()
+        .and_then(|m| m.get("espeak_lang"))
+        .and_then(|v| v.as_str())
+        .and_then(normalize_lang)
+        .map(String::from)
+        .or_else(|| normalize_lang(&cfg_espeak_voice).map(String::from))
+        .unwrap_or_else(|| lang.clone());
+    let espeak_voice = meta
+        .as_ref()
+        .and_then(|m| m.get("espeak_voice"))
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.trim().is_empty())
+        .map(|s| s.trim().to_string())
+        .unwrap_or_else(|| {
+            if cfg_espeak_voice.is_empty() {
+                if espeak_lang == "en" { "en-us".to_string() } else { espeak_lang.clone() }
+            } else {
+                cfg_espeak_voice.clone()
+            }
+        });
+    let meta_id = meta
+        .as_ref()
+        .and_then(|m| m.get("id"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let id = if valid_voice_id(&meta_id) {
+        meta_id
+    } else {
+        let stem = onnx.trim_end_matches(".onnx").trim_end_matches(".ONNX");
+        let base = if !folder_name.is_empty() { folder_name.as_str() } else { stem };
+        let mut slug = slugify(base);
+        if slug.is_empty() {
+            slug = "voice".into();
+        }
+        format!("{lang}-{slug}")
+    };
+    let label = meta
+        .as_ref()
+        .and_then(|m| m.get("label"))
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.trim().is_empty())
+        .map(String::from)
+        .unwrap_or_else(|| if folder_name.is_empty() { id.clone() } else { folder_name.clone() });
+    let gender = meta
+        .as_ref()
+        .and_then(|m| m.get("gender"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("Male")
+        .to_string();
+    let description = meta
+        .as_ref()
+        .and_then(|m| m.get("description"))
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or("صدای سفارشی شما")
+        .to_string();
+    let size_mb = std::fs::metadata(folder.join(&onnx))
+        .map(|m| ((m.len() / (1024 * 1024)).max(1)) as u32)
+        .unwrap_or(1);
+    Some(VoiceDef {
+        id,
+        label,
+        lang,
+        gender,
+        voice_index: 0,
+        style: "custom".to_string(),
+        engine: "piper".to_string(),
+        size_mb,
+        quality: "custom".to_string(),
+        description,
+        custom: true,
+        piper: Some(PiperSpec {
+            folder: format!("custom/{folder_name}"),
+            onnx,
+            config,
+            espeak_lang,
+            espeak_voice,
+            url: None,
+        }),
+    })
+}
+
+/// Custom voices live in `data/models/piper/custom/<id>/` with a `voice.json`
+/// metadata file or a plain Piper `.onnx` + `.onnx.json` pair.
+pub fn custom_voices(piper_root: &Path) -> Vec<VoiceDef> {
+    let dir = piper_root.join("custom");
+    let mut out = Vec::new();
+    let Ok(entries) = std::fs::read_dir(&dir) else {
+        return out;
+    };
+    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+    for entry in entries.flatten() {
+        let folder = entry.path();
+        if !folder.is_dir() {
+            continue;
+        }
+        if let Some(mut voice) = custom_voice_from_folder(&folder) {
+            let base = voice.id.clone();
+            let mut suffix = 1;
+            while seen.contains(&voice.id) {
+                suffix += 1;
+                voice.id = format!("{base}-{suffix}");
+            }
+            seen.insert(voice.id.clone());
+            out.push(voice);
+        }
+    }
+    out.sort_by(|a, b| a.label.cmp(&b.label));
+    out
+}
+
+pub fn all_voices(piper_root: &Path) -> Vec<VoiceDef> {
+    let mut voices = builtin_voices();
+    voices.extend(custom_voices(piper_root));
+    voices
+}
+
+pub fn voice_by_id(voices: &[VoiceDef], id: &str) -> Option<VoiceDef> {
+    let id = id.trim();
+    if id.is_empty() || id.len() > 64 {
+        return None;
+    }
+    voices.iter().find(|voice| voice.id == id).cloned()
+}
+
+pub fn resolve_voice(voices: &[VoiceDef], voice: Option<&str>, lang: &str) -> VoiceDef {
+    if let Some(found) = voice.and_then(|id| voice_by_id(voices, id)) {
+        return found;
+    }
+    let want = if normalize_lang(lang) == Some("en") { "en" } else { "fa" };
+    voices
+        .iter()
+        .find(|voice| voice.lang == want)
+        .cloned()
+        .unwrap_or_else(|| builtin_voices().remove(0))
+}
+
+pub fn voice_json(voice: &VoiceDef) -> Value {
+    json!({
+        "id": voice.id, "name": voice.id, "label": voice.label, "lang": voice.lang,
+        "gender": voice.gender, "quality": voice.quality, "style": voice.style,
+        "engine": voice.engine, "size_mb": voice.size_mb, "local": true,
+        "custom": voice.custom, "description": voice.description, "voice_index": voice.voice_index,
+    })
+}
 
 pub struct ModelFile {
     pub key: &'static str,
@@ -82,25 +409,6 @@ pub fn normalize_lang(raw: &str) -> Option<&'static str> {
 
 pub fn model_for(lang: &str) -> Option<&'static ModelFile> {
     MODEL_FILES.iter().find(|f| f.lang == lang)
-}
-
-pub fn voice_by_id(id: &str) -> Option<&'static TtsVoice> {
-    let id = id.trim();
-    if id.is_empty() || id.len() > 64 {
-        return None;
-    }
-    TTS_VOICES.iter().find(|voice| voice.id == id)
-}
-
-pub fn resolve_voice(voice: Option<&str>, lang: &str) -> &'static TtsVoice {
-    if let Some(found) = voice.and_then(voice_by_id) {
-        return found;
-    }
-    let want = if normalize_lang(lang) == Some("en") { "en" } else { "fa" };
-    TTS_VOICES
-        .iter()
-        .find(|voice| voice.lang == want)
-        .unwrap_or(&TTS_VOICES[0])
 }
 
 /// A recognised word list joined the way it is written: a word with `join`
@@ -551,11 +859,28 @@ fn file_ready(path: &Path, min_bytes: u64) -> bool {
     std::fs::metadata(path).map(|meta| meta.len() >= min_bytes).unwrap_or(false)
 }
 
-fn piper_ready(dir: &Path) -> bool {
-    file_ready(&dir.join(crate::piper::MODEL_FILE), 30 * 1024 * 1024)
-        && std::fs::metadata(dir.join(crate::piper::CONFIG_FILE))
+fn piper_files_ready(root: &Path, spec: &PiperSpec) -> bool {
+    let dir = root.join(&spec.folder);
+    file_ready(&dir.join(&spec.onnx), 10 * 1024 * 1024)
+        && std::fs::metadata(dir.join(&spec.config))
             .map(|meta| meta.len() > 200)
             .unwrap_or(false)
+}
+
+/// Older installs kept the first Persian voice directly in `data/models/piper/`;
+/// move those files into the per-voice folder so every voice looks the same.
+fn migrate_legacy_piper(root: &Path, spec: &PiperSpec) {
+    let dir = root.join(&spec.folder);
+    let legacy_onnx = root.join(&spec.onnx);
+    let legacy_config = root.join(&spec.config);
+    if !dir.join(&spec.onnx).is_file() && legacy_onnx.is_file() {
+        let _ = std::fs::create_dir_all(&dir);
+        let _ = std::fs::rename(&legacy_onnx, dir.join(&spec.onnx));
+    }
+    if !dir.join(&spec.config).is_file() && legacy_config.is_file() {
+        let _ = std::fs::create_dir_all(&dir);
+        let _ = std::fs::rename(&legacy_config, dir.join(&spec.config));
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -574,7 +899,7 @@ pub struct VoiceEngine {
     models: AsyncMutex<HashMap<String, Arc<tinyasr::Models>>>,
     tts: AsyncMutex<Option<Arc<Mutex<crate::tiny_ava::TinyAva>>>>,
     tts_lock: AsyncMutex<()>,
-    piper: AsyncMutex<Option<Arc<Mutex<crate::piper::Piper>>>>,
+    piper: AsyncMutex<HashMap<String, Arc<Mutex<crate::piper::Piper>>>>,
     piper_lock: AsyncMutex<()>,
     progress: Mutex<HashMap<String, Value>>,
 }
@@ -588,10 +913,14 @@ pub struct Spoken {
 impl VoiceEngine {
     pub fn new(root: &Path, bus: Arc<EventBus>, http: reqwest::Client) -> Self {
         let data = root.join("data");
+        let piper_dir = data.join("models").join("piper");
+        if let Some(spec) = builtin_voices().into_iter().find(|v| v.id == "fa-arash").and_then(|v| v.piper) {
+            migrate_legacy_piper(&piper_dir, &spec);
+        }
         Self {
             dir: data.join("models").join("tinyasr"),
             tts_dir: data.join("models").join("tiny-ava"),
-            piper_dir: data.join("models").join("piper"),
+            piper_dir,
             espeak_dir: data.join("cache").join("espeak-ng-data"),
             cache_dir: data.join("cache").join("tts"),
             bus,
@@ -600,10 +929,16 @@ impl VoiceEngine {
             models: AsyncMutex::new(HashMap::new()),
             tts: AsyncMutex::new(None),
             tts_lock: AsyncMutex::new(()),
-            piper: AsyncMutex::new(None),
+            piper: AsyncMutex::new(HashMap::new()),
             piper_lock: AsyncMutex::new(()),
             progress: Mutex::new(HashMap::new()),
         }
+    }
+
+    /// Every selectable voice: built-in Piper / tiny-ava voices plus the ones
+    /// the user imported into `data/models/piper/custom/`.
+    pub fn voices(&self) -> Vec<VoiceDef> {
+        all_voices(&self.piper_dir)
     }
 
     fn emit_progress(&self, value: Value) {
@@ -773,25 +1108,24 @@ impl VoiceEngine {
             .collect();
         let any_ready = vad_ready && languages.iter().any(|l| l["ready"] == true);
         let tts_loaded = self.tts.lock().await.is_some();
-        let piper_loaded = self.piper.lock().await.is_some();
+        let piper_loaded: Vec<String> = self.piper.lock().await.keys().cloned().collect();
         let tts_downloaded = crate::tiny_ava::MODEL_FILES.iter().all(|(local, _, _, mb)| {
             file_ready(&self.tts_dir.join(local), (*mb as u64) * 512 * 1024)
         });
-        let piper_downloaded = piper_ready(&self.piper_dir);
-        let voices: Vec<Value> = TTS_VOICES
+        let defs = self.voices();
+        let voices: Vec<Value> = defs
             .iter()
             .map(|voice| {
                 let (downloaded, loaded) = if voice.engine == "piper" {
-                    (piper_downloaded, piper_loaded)
+                    let ready = voice.piper.as_ref().map(|spec| piper_files_ready(&self.piper_dir, spec)).unwrap_or(false);
+                    (ready, piper_loaded.iter().any(|id| id == &voice.id))
                 } else {
                     (tts_downloaded, tts_loaded)
                 };
-                json!({
-                    "id": voice.id, "name": voice.id, "label": voice.label, "lang": voice.lang,
-                    "gender": voice.gender, "quality": if voice.style == "male" || voice.style == "studio" { "high" } else { "medium" },
-                    "style": voice.style, "engine": voice.engine, "size_mb": voice.size_mb,
-                    "local": true, "downloaded": downloaded, "loaded": loaded,
-                })
+                let mut row = voice_json(voice);
+                row["downloaded"] = json!(downloaded);
+                row["loaded"] = json!(loaded);
+                row
             })
             .collect();
         json!({
@@ -922,45 +1256,75 @@ impl VoiceEngine {
         Ok(entry)
     }
 
-    /// Download the Piper model files (once) and load the Persian male voice.
-    pub async fn ensure_piper(&self) -> Result<Arc<Mutex<crate::piper::Piper>>, String> {
-        if let Some(existing) = self.piper.lock().await.clone() {
+    /// Make sure a Piper voice's files are on disk (downloading built-in ones on
+    /// first use) and load its engine; engines are cached per voice id.
+    pub async fn ensure_piper(&self, voice: &VoiceDef) -> Result<Arc<Mutex<crate::piper::Piper>>, String> {
+        let spec = voice
+            .piper
+            .as_ref()
+            .ok_or_else(|| format!("voice '{}' is not a Piper voice", voice.id))?;
+        if let Some(existing) = self.piper.lock().await.get(&voice.id).cloned() {
             return Ok(existing);
         }
         let _guard = self.piper_lock.lock().await;
-        if let Some(existing) = self.piper.lock().await.clone() {
+        if let Some(existing) = self.piper.lock().await.get(&voice.id).cloned() {
             return Ok(existing);
         }
-        let _ = tokio::fs::create_dir_all(&self.piper_dir).await;
-        let meta = json!({ "key": "tts:piper-fa", "kind": "tts", "voice": "fa-arash", "lang": "fa" });
-        let onnx = self.piper_dir.join(crate::piper::MODEL_FILE);
-        if !file_ready(&onnx, 30 * 1024 * 1024) {
-            let url = format!("{PIPER_BASE}{}", crate::piper::MODEL_FILE);
-            self.download_file(&url, &onnx, PIPER_MODEL_MB, &meta).await?;
+        if voice.id == "fa-arash" {
+            migrate_legacy_piper(&self.piper_dir, spec);
         }
-        let config = self.piper_dir.join(crate::piper::CONFIG_FILE);
-        let config_ok = std::fs::metadata(&config).map(|meta| meta.len() > 200).unwrap_or(false);
+        let dir = self.piper_dir.join(&spec.folder);
+        let _ = tokio::fs::create_dir_all(&dir).await;
+        let meta = json!({ "key": format!("tts:{}", voice.id), "kind": "tts", "voice": voice.id, "lang": voice.lang });
+        let onnx = dir.join(&spec.onnx);
+        let config = dir.join(&spec.config);
+        let mut downloaded = false;
+        if !file_ready(&onnx, 10 * 1024 * 1024) {
+            let Some(base) = spec.url.as_deref() else {
+                return Err(format!(
+                    "the model file for custom voice '{}' is missing at {}",
+                    voice.label,
+                    onnx.display()
+                ));
+            };
+            self.download_file(&format!("{base}{}", spec.onnx), &onnx, voice.size_mb, &meta).await?;
+            downloaded = true;
+        }
+        let config_ok = std::fs::metadata(&config).map(|m| m.len() > 200).unwrap_or(false);
         if !config_ok {
-            let url = format!("{PIPER_BASE}{}", crate::piper::CONFIG_FILE);
-            self.download_file(&url, &config, 1, &meta).await?;
+            let Some(base) = spec.url.as_deref() else {
+                return Err(format!(
+                    "the config for custom voice '{}' is missing at {}",
+                    voice.label,
+                    config.display()
+                ));
+            };
+            self.download_file(&format!("{base}{}", spec.config), &config, 1, &meta).await?;
         }
-        let dir = self.piper_dir.clone();
+        let model_path = onnx.clone();
+        let config_path = config.clone();
+        let espeak_lang = spec.espeak_lang.clone();
+        let espeak_voice = spec.espeak_voice.clone();
         let data_dir = self.espeak_dir.clone();
-        let loaded = tokio::task::spawn_blocking(move || crate::piper::Piper::load(&dir, &data_dir))
-            .await
-            .map_err(|error| format!("voice load task failed: {error}"))?;
+        let loaded = tokio::task::spawn_blocking(move || {
+            crate::piper::Piper::load(&model_path, &config_path, &espeak_lang, &espeak_voice, &data_dir)
+        })
+        .await
+        .map_err(|error| format!("voice load task failed: {error}"))?;
         let engine = match loaded {
             Ok(engine) => engine,
             Err(error) => {
-                let _ = tokio::fs::remove_file(&onnx).await;
+                if downloaded {
+                    let _ = tokio::fs::remove_file(&onnx).await;
+                }
                 return Err(error);
             }
         };
         let entry = Arc::new(Mutex::new(engine));
-        *self.piper.lock().await = Some(entry.clone());
-        println!("[voice] piper Persian voice ready ({})", self.piper_dir.display());
+        self.piper.lock().await.insert(voice.id.clone(), entry.clone());
+        println!("[voice] piper voice ready: {} ({})", voice.id, dir.display());
         self.emit_progress(json!({
-            "phase": "ready", "key": "tts:piper-fa", "kind": "tts", "voice": "fa-arash", "lang": "fa",
+            "phase": "ready", "key": format!("tts:{}", voice.id), "kind": "tts", "voice": voice.id, "lang": voice.lang,
         }));
         Ok(entry)
     }
@@ -968,9 +1332,10 @@ impl VoiceEngine {
     /// Download and load the voice model ahead of time (called when the user picks a voice).
     pub async fn prepare_voice(&self, voice: Option<&str>, lang: Option<&str>) -> Result<Value, String> {
         let code = normalize_lang(lang.unwrap_or("")).unwrap_or("fa");
-        let voice = resolve_voice(voice, code);
+        let defs = self.voices();
+        let voice = resolve_voice(&defs, voice, code);
         if voice.engine == "piper" {
-            self.ensure_piper().await?;
+            self.ensure_piper(&voice).await?;
         } else {
             self.ensure_tts().await?;
         }
@@ -978,6 +1343,139 @@ impl VoiceEngine {
             "voice": voice.id, "label": voice.label, "lang": voice.lang,
             "ready": true, "local": true, "engine": voice.engine,
         }))
+    }
+
+    /// Import a Piper voice the user picked (a `.onnx` model + its `.onnx.json`
+    /// config) into `data/models/piper/custom/<id>/`.
+    pub async fn import_voice(
+        &self,
+        label: String,
+        lang: Option<String>,
+        gender: Option<String>,
+        description: Option<String>,
+        onnx_name: Option<String>,
+        onnx_bytes: Vec<u8>,
+        config_bytes: Vec<u8>,
+    ) -> Result<Value, String> {
+        if onnx_bytes.len() < 1024 * 1024 {
+            return Err("the .onnx model is too small to be a Piper voice".into());
+        }
+        if onnx_bytes.len() > 300 * 1024 * 1024 {
+            return Err("the .onnx model is larger than the 300 MB limit".into());
+        }
+        if config_bytes.len() > 2 * 1024 * 1024 {
+            return Err("the .onnx.json config is too large".into());
+        }
+        let config_text = String::from_utf8(config_bytes.clone())
+            .map_err(|_| "the config file is not UTF-8 JSON".to_string())?;
+        let config: Value = serde_json::from_str(&config_text)
+            .map_err(|error| format!("the config is not valid JSON: {error}"))?;
+        let has_map = config
+            .get("phoneme_id_map")
+            .and_then(|v| v.as_object())
+            .map(|m| !m.is_empty())
+            .unwrap_or(false);
+        if !has_map {
+            return Err("the config is not a Piper voice config (phoneme_id_map is missing)".into());
+        }
+        let espeak_voice_raw = config
+            .get("espeak")
+            .and_then(|v| v.get("voice"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .trim()
+            .to_lowercase();
+        let cfg_lang = normalize_lang(&espeak_voice_raw).or_else(|| {
+            config
+                .get("language")
+                .and_then(|v| v.get("family"))
+                .and_then(|v| v.as_str())
+                .and_then(normalize_lang)
+        });
+        let code = normalize_lang(lang.as_deref().unwrap_or("")).or(cfg_lang).unwrap_or("fa");
+        let espeak_lang = normalize_lang(&espeak_voice_raw).unwrap_or(code).to_string();
+        let espeak_voice = if espeak_voice_raw.is_empty() {
+            if espeak_lang == "en" { "en-us".to_string() } else { espeak_lang.clone() }
+        } else {
+            espeak_voice_raw
+        };
+        let base_label = label.trim().to_string();
+        let stem = onnx_name
+            .as_deref()
+            .map(|n| n.trim().trim_end_matches(".onnx").trim_end_matches(".ONNX"))
+            .unwrap_or("");
+        let display_label = if base_label.is_empty() {
+            if stem.is_empty() { "صدای من".to_string() } else { stem.to_string() }
+        } else {
+            base_label
+        };
+        let mut slug = slugify(if !stem.is_empty() { stem } else { &display_label });
+        if slug.is_empty() {
+            slug = "voice".into();
+        }
+        let mut id = format!("{code}-{slug}");
+        if id.len() > 60 {
+            id.truncate(60);
+            id = id.trim_end_matches('-').to_string();
+        }
+        let mut counter = 1;
+        while self.voices().iter().any(|v| v.id == id) || self.piper_dir.join("custom").join(&id).exists() {
+            counter += 1;
+            id = format!("{code}-{slug}-{counter}");
+        }
+        let folder = self.piper_dir.join("custom").join(&id);
+        tokio::fs::create_dir_all(&folder)
+            .await
+            .map_err(|error| format!("cannot create the voice folder: {error}"))?;
+        let onnx_file = format!("{id}.onnx");
+        let config_file = format!("{id}.onnx.json");
+        tokio::fs::write(folder.join(&onnx_file), &onnx_bytes)
+            .await
+            .map_err(|error| format!("cannot save the model: {error}"))?;
+        tokio::fs::write(folder.join(&config_file), &config_bytes)
+            .await
+            .map_err(|error| format!("cannot save the config: {error}"))?;
+        let gender = match gender.as_deref().unwrap_or("").trim().to_lowercase().as_str() {
+            "female" | "f" | "woman" | "زن" | "زنانه" => "Female",
+            _ => "Male",
+        }
+        .to_string();
+        let meta = json!({
+            "id": id, "label": display_label, "lang": code, "gender": gender,
+            "description": description.unwrap_or_default(),
+            "espeak_lang": espeak_lang, "espeak_voice": espeak_voice,
+            "onnx": onnx_file, "config": config_file,
+        });
+        tokio::fs::write(folder.join("voice.json"), serde_json::to_vec_pretty(&meta).unwrap_or_default())
+            .await
+            .map_err(|error| format!("cannot save the voice metadata: {error}"))?;
+        let def = voice_by_id(&self.voices(), &id)
+            .ok_or_else(|| "the imported voice could not be registered".to_string())?;
+        Ok(json!({ "ok": true, "voice": voice_json(&def) }))
+    }
+
+    /// Remove a voice the user imported (built-in voices stay).
+    pub async fn delete_voice(&self, id: &str) -> Result<Value, String> {
+        let id = id.trim();
+        if !valid_voice_id(id) {
+            return Err("invalid voice id".into());
+        }
+        let Some(def) = voice_by_id(&self.voices(), id) else {
+            return Err(format!("voice '{id}' was not found"));
+        };
+        if !def.custom {
+            return Err("built-in voices cannot be deleted".into());
+        }
+        let folder = def
+            .piper
+            .as_ref()
+            .map(|spec| self.piper_dir.join(&spec.folder))
+            .unwrap_or_else(|| self.piper_dir.join("custom").join(id));
+        self.piper.lock().await.remove(id);
+        tokio::fs::remove_dir_all(&folder)
+            .await
+            .map_err(|error| format!("cannot remove the voice folder: {error}"))?;
+        Ok(json!({ "ok": true, "deleted": id }))
     }
 
     pub async fn speak(
@@ -996,11 +1494,12 @@ impl VoiceEngine {
             return Err("text is too long for one speech request (max 4000 characters)".into());
         }
         let code = normalize_lang(lang.unwrap_or("")).unwrap_or("fa");
-        let voice = resolve_voice(voice, code);
+        let defs = self.voices();
+        let voice = resolve_voice(&defs, voice, code);
         let speed_percent = rate.unwrap_or(100).clamp(50, 200);
         let speed = speed_percent as f32 / 100.0;
         let pcm_out = format.map(|value| value.eq_ignore_ascii_case("pcm")).unwrap_or(false);
-        let spoken_text = prepare_speech_text(text, voice.lang);
+        let spoken_text = prepare_speech_text(text, &voice.lang);
         if spoken_text.is_empty() {
             return Err("there is nothing to speak in that text".into());
         }
@@ -1019,7 +1518,7 @@ impl VoiceEngine {
         }
         let spoken_owned = spoken_text.clone();
         let (samples, sample_rate) = if voice.engine == "piper" {
-            let engine = self.ensure_piper().await?;
+            let engine = self.ensure_piper(&voice).await?;
             let rate = engine
                 .lock()
                 .map_err(|_| "the voice engine lock was poisoned".to_string())?
@@ -1374,19 +1873,59 @@ mod tests {
 
     #[test]
     fn voices_default_per_language_and_reject_junk() {
-        assert_eq!(resolve_voice(None, "fa").id, "fa-arash");
-        assert_eq!(resolve_voice(None, "en").id, "en-maya");
-        assert_eq!(resolve_voice(Some("fa-arash"), "en").id, "fa-arash");
-        assert_eq!(resolve_voice(Some("en-maya"), "fa").id, "en-maya");
-        assert_eq!(resolve_voice(Some("not a voice!"), "fa").id, "fa-arash");
-        assert_eq!(resolve_voice(Some(""), "en").id, "en-maya");
-        assert_eq!(resolve_voice(Some("../../etc/passwd"), "fa").id, "fa-arash");
-        // Retired voice ids fall back to the voice of that language.
-        assert_eq!(resolve_voice(Some("fa-parisa"), "fa").id, "fa-arash");
-        assert_eq!(resolve_voice(Some("fa-mana"), "fa").id, "fa-arash");
-        assert_eq!(resolve_voice(None, "fa").engine, "piper");
-        assert_eq!(resolve_voice(None, "fa").gender, "Male");
-        assert_eq!(resolve_voice(None, "en").voice_index, 3);
+        let voices = builtin_voices();
+        assert_eq!(resolve_voice(&voices, None, "fa").id, "fa-arash");
+        assert_eq!(resolve_voice(&voices, None, "en").id, "en-maya");
+        assert_eq!(resolve_voice(&voices, Some("fa-arash"), "en").id, "fa-arash");
+        assert_eq!(resolve_voice(&voices, Some("en-maya"), "fa").id, "en-maya");
+        assert_eq!(resolve_voice(&voices, Some("fa-amir"), "en").id, "fa-amir");
+        assert_eq!(resolve_voice(&voices, Some("en-ryan"), "fa").id, "en-ryan");
+        assert_eq!(resolve_voice(&voices, Some("not a voice!"), "fa").id, "fa-arash");
+        assert_eq!(resolve_voice(&voices, Some(""), "en").id, "en-maya");
+        assert_eq!(resolve_voice(&voices, Some("../../etc/passwd"), "fa").id, "fa-arash");
+        assert_eq!(resolve_voice(&voices, None, "fa").engine, "piper");
+        assert_eq!(resolve_voice(&voices, None, "fa").gender, "Male");
+        assert_eq!(resolve_voice(&voices, None, "en").voice_index, 3);
+        assert_eq!(resolve_voice(&voices, Some("fa-parisa"), "fa").voice_index, 0);
+        assert_eq!(resolve_voice(&voices, Some("fa-mana"), "fa").voice_index, 2);
+        assert!(voices.iter().any(|v| v.id == "fa-amir" && v.engine == "piper"));
+        assert!(voices.iter().any(|v| v.id == "en-ryan" && v.gender == "Male"));
+        assert_eq!(slugify("صدای من 2"), "2");
+        assert_eq!(slugify("My Cool Voice!"), "my-cool-voice");
+    }
+
+    #[test]
+    fn custom_voice_metadata_is_loaded_and_validated() {
+        let root = std::env::temp_dir().join(format!("arc-voice-test-{}", std::process::id()));
+        let folder = root.join("custom").join("fa-my-voice");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("fa-my-voice.onnx"), vec![0u8; 2048]).unwrap();
+        std::fs::write(folder.join("fa-my-voice.onnx.json"), b"{\"phoneme_id_map\":{\"a\":[1]},\"espeak\":{\"voice\":\"fa\"}}").unwrap();
+        let meta = json!({
+            "id": "fa-my-voice", "label": "صدای من", "lang": "fa", "gender": "Female",
+            "description": "test", "espeak_lang": "fa", "espeak_voice": "fa",
+            "onnx": "fa-my-voice.onnx", "config": "fa-my-voice.onnx.json"
+        });
+        std::fs::write(folder.join("voice.json"), serde_json::to_vec(&meta).unwrap()).unwrap();
+        let bad = root.join("custom").join("evil");
+        std::fs::create_dir_all(&bad).unwrap();
+        std::fs::write(bad.join("voice.json"), b"{\"id\":\"../escape\"}").unwrap();
+        let dropped = root.join("custom").join("my-voice");
+        std::fs::create_dir_all(&dropped).unwrap();
+        std::fs::write(dropped.join("sample.onnx"), vec![0u8; 2048]).unwrap();
+        std::fs::write(
+            dropped.join("sample.onnx.json"),
+            b"{\"phoneme_id_map\":{\"a\":[1]},\"espeak\":{\"voice\":\"fa\"}}",
+        )
+        .unwrap();
+        let found = custom_voices(&root);
+        assert_eq!(found.len(), 2);
+        assert!(found.iter().any(|v| v.id == "fa-my-voice" && v.label == "صدای من" && v.custom));
+        let auto = found.iter().find(|v| v.id == "fa-my-voice-2" || v.id.starts_with("fa-my-voice")).unwrap();
+        assert_eq!(auto.piper.as_ref().unwrap().onnx, "sample.onnx");
+        assert_eq!(auto.piper.as_ref().unwrap().espeak_voice, "fa");
+        assert!(voice_by_id(&found, "fa-my-voice").is_some());
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Orb } from "../components/Orb";
 import { Icon, Spinner } from "../components/ui";
+import { api } from "../lib/api";
 import { actions, useStore } from "../lib/store";
 import { defaultVoiceFor, useVoiceChat, voiceChat } from "../lib/voice";
 import { makeT } from "../lib/i18n";
@@ -50,6 +51,14 @@ export function VoiceRoom({ onClose }: { onClose?: () => void }) {
     state.lang === "fa" ? "A.R.C آنلاین است و صدای شما را می‌شنود." : "A.R.C is online and listening.",
   );
   const [requesting, setRequesting] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+  const [importLabel, setImportLabel] = useState("");
+  const [importLang, setImportLang] = useState<"fa" | "en">(state.lang === "en" ? "en" : "fa");
+  const [importGender, setImportGender] = useState<"Male" | "Female">("Male");
+  const [importOnnx, setImportOnnx] = useState<File | null>(null);
+  const [importConfig, setImportConfig] = useState<File | null>(null);
+  const [importError, setImportError] = useState("");
+  const [importing, setImporting] = useState(false);
   const chatRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -119,6 +128,56 @@ export function VoiceRoom({ onClose }: { onClose?: () => void }) {
     selectVoice(item);
     voiceChat.setConfig({ lang: item.lang, voice: item.id, rate: voice.rate });
     voiceChat.speak(sampleFor(item));
+  };
+
+  const progressFor = (item: any) =>
+    activeTts.find(
+      (entry) =>
+        entry.kind === "tts" &&
+        (entry.voice === item.id || (item.engine === "tiny-ava" && (entry.voice === "tiny-ava" || entry.key === "tts:tiny-ava"))),
+    );
+
+  const submitImport = async () => {
+    if (!importOnnx || !importConfig) {
+      setImportError(t("voice.importNeedFiles"));
+      return;
+    }
+    setImporting(true);
+    setImportError("");
+    try {
+      const form = new FormData();
+      form.append("label", importLabel.trim());
+      form.append("lang", importLang);
+      form.append("gender", importGender);
+      form.append("description", t("voice.customVoice"));
+      form.append("onnx", importOnnx, importOnnx.name);
+      form.append("config", importConfig, importConfig.name);
+      const result = await api.voiceImport(form);
+      const created = result?.voice;
+      if (created?.id) {
+        if (created.lang !== voice.lang) actions.setLang(created.lang === "en" ? "en" : "fa");
+        actions.setVoiceName(created.id);
+      }
+      setImportOpen(false);
+      setImportLabel("");
+      setImportOnnx(null);
+      setImportConfig(null);
+      await actions.loadVoice();
+    } catch (error: any) {
+      setImportError(`${t("voice.importFailed")}: ${error?.message || String(error)}`);
+    } finally {
+      setImporting(false);
+    }
+  };
+
+  const removeVoice = async (item: any) => {
+    if (!item.custom) return;
+    try {
+      await api.voiceDelete(item.id);
+      await actions.loadVoice();
+    } catch (error: any) {
+      setImportError(`${t("voice.importFailed")}: ${error?.message || String(error)}`);
+    }
   };
 
   const messages = state.messages.filter((message) => message.role === "user" || message.role === "assistant").slice(-14);
@@ -268,15 +327,84 @@ export function VoiceRoom({ onClose }: { onClose?: () => void }) {
                   </div>
                 </header>
 
+                <div className="voice-pick-head">
+                  <span className="voice-pick-title">{t("voice.pickTitle")}</span>
+                  <button
+                    className={`btn ghost sm voice-add-btn ${importOpen ? "on" : ""}`}
+                    onClick={() => {
+                      setImportOpen((value) => !value);
+                      setImportError("");
+                      setImportLang(lang === "en" ? "en" : "fa");
+                    }}
+                    aria-expanded={importOpen}
+                  >
+                    <Icon name={importOpen ? "close" : "plus"} size={13} />
+                    {t("voice.addVoice")}
+                  </button>
+                </div>
+                {importOpen && (
+                  <div className="voice-import">
+                    <div className="voice-import-head">
+                      <b>{t("voice.importTitle")}</b>
+                      <em>{t("voice.importHint")}</em>
+                    </div>
+                    <div className="voice-import-grid">
+                      <label>
+                        <span>{t("voice.importLabel")}</span>
+                        <input
+                          className="input"
+                          value={importLabel}
+                          onChange={(event) => setImportLabel(event.target.value)}
+                          placeholder={lang === "en" ? "My voice" : "صدای من"}
+                          dir="auto"
+                        />
+                      </label>
+                      <label>
+                        <span>{t("voice.importLang")}</span>
+                        <select className="input" value={importLang} onChange={(event) => setImportLang(event.target.value === "en" ? "en" : "fa")}>
+                          <option value="fa">فارسی</option>
+                          <option value="en">English</option>
+                        </select>
+                      </label>
+                      <label>
+                        <span>{t("voice.importGender")}</span>
+                        <select className="input" value={importGender} onChange={(event) => setImportGender(event.target.value === "Female" ? "Female" : "Male")}>
+                          <option value="Male">{t("voice.importMale")}</option>
+                          <option value="Female">{t("voice.importFemale")}</option>
+                        </select>
+                      </label>
+                      <label className="voice-import-file">
+                        <span>{t("voice.importModel")}</span>
+                        <input type="file" accept=".onnx" onChange={(event) => setImportOnnx(event.target.files?.[0] ?? null)} />
+                        <em>{importOnnx ? importOnnx.name : "—"}</em>
+                      </label>
+                      <label className="voice-import-file">
+                        <span>{t("voice.importConfig")}</span>
+                        <input type="file" accept=".json,.onnx.json" onChange={(event) => setImportConfig(event.target.files?.[0] ?? null)} />
+                        <em>{importConfig ? importConfig.name : "—"}</em>
+                      </label>
+                    </div>
+                    {importError && <div className="voice-import-error">{importError}</div>}
+                    <div className="voice-import-actions">
+                      <button className="btn voice-test-btn" onClick={() => void submitImport()} disabled={importing}>
+                        {importing ? <Spinner /> : <Icon name="plus" size={14} />}
+                        {importing ? t("voice.importing") : t("voice.importSubmit")}
+                      </button>
+                      <button className="btn ghost" onClick={() => setImportOpen(false)} disabled={importing}>
+                        {t("action.cancel")}
+                      </button>
+                    </div>
+                  </div>
+                )}
                 <div className="voice-cards">
                   {voices.map((item) => {
                     const selected = activeVoice === item.id;
-                    const progress = activeTts.find((entry) => entry.kind === "tts");
+                    const progress = progressFor(item);
                     const downloaded = Boolean(item.downloaded) || Boolean(item.loaded);
                     return (
                       <div
                         key={item.id}
-                        className={`voice-card ${selected ? "on" : ""} ${downloaded ? "ready" : ""}`}
+                        className={`voice-card ${selected ? "on" : ""} ${downloaded ? "ready" : ""} ${item.custom ? "custom" : ""}`}
                         onClick={() => selectVoice(item)}
                         onKeyDown={(event) => {
                           if (event.key === "Enter" || event.key === " ") {
@@ -295,12 +423,13 @@ export function VoiceRoom({ onClose }: { onClose?: () => void }) {
                           <span className="voice-card-name">
                             {item.label || item.name}
                             {item.quality === "high" && <em>HQ</em>}
+                            {item.custom && <em className="custom">{t("voice.customBadge")}</em>}
                           </span>
                           <span className="voice-card-meta">
                             {progress
                               ? `${t("voice.downloadingVoice")} ${Math.round(Number(progress.percent) || 0)}%`
                               : downloaded
-                                ? t("voice.voiceReady")
+                                ? item.description || t("voice.voiceReady")
                                 : t("voice.voiceDownload").replace("{mb}", String(item.size_mb || 60))}
                           </span>
                         </span>
@@ -309,6 +438,19 @@ export function VoiceRoom({ onClose }: { onClose?: () => void }) {
                             <span className="voice-card-check" aria-hidden="true">
                               <Icon name="check" size={13} />
                             </span>
+                          )}
+                          {item.custom && (
+                            <button
+                              className="voice-card-del"
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                void removeVoice(item);
+                              }}
+                              title={t("voice.deleteVoice")}
+                              aria-label={t("voice.deleteVoice")}
+                            >
+                              <Icon name="trash" size={13} />
+                            </button>
                           )}
                           <button
                             className="voice-card-play"

@@ -234,6 +234,21 @@ export const api = {
     request<any>("/voice/speak", { method: "POST", body: JSON.stringify({ text, language }) }),
   voicePrepare: (voice = "", language = "") =>
     request<any>("/voice/prepare", { method: "POST", body: JSON.stringify({ voice, language }) }),
+  voiceImport: async (form: FormData) => {
+    const response = await fetch(`${API}/voice/import`, { method: "POST", body: form });
+    const text = await response.text();
+    let body: any = null;
+    try {
+      body = text ? JSON.parse(text) : null;
+    } catch {
+      body = text;
+    }
+    if (!response.ok) {
+      throw new ApiError(response.status, body?.detail ? String(body.detail) : `HTTP ${response.status}`, body);
+    }
+    return body;
+  },
+  voiceDelete: (id: string) => request<any>(`/voice/voices/${encodeURIComponent(id)}`, { method: "DELETE" }),
   voiceAudio: async (text: string, voice = "", language = "", rate = 100): Promise<Blob> => {
     const response = await fetch(`${API}/voice/speak`, {
       method: "POST",

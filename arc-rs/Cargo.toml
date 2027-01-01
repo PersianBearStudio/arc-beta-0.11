@@ -28,7 +28,7 @@ tinyasr = { path = "vendor/tinyasr" }
 flate2 = "1"
 ort = { version = "=2.0.0-rc.12", default-features = false, features = ["std", "download-binaries", "copy-dylibs", "tls-rustls", "api-24"] }
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
-espeak-ng = { version = "0.4", default-features = false, features = ["bundled-data-fa"] }
+espeak-ng = { version = "0.4", default-features = false, features = ["bundled-data-fa", "bundled-data-en"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = [
