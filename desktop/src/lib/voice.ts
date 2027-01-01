@@ -78,7 +78,7 @@ const TICK_MS = 500;
 const STEP_LIMIT = 5;
 
 export function defaultVoiceFor(lang: string): string {
-  return lang === "en" ? "en-maya" : "fa-mana";
+  return lang === "en" ? "en-maya" : "fa-arash";
 }
 
 /** A path is read by its name only: «فایل arc-check»، not «دی کولون بک‌اسلش…». */
@@ -393,7 +393,7 @@ class VoiceChat {
     outLevel: 0,
     error: null,
     lang: "fa",
-    voice: "fa-mana",
+    voice: "fa-arash",
     rate: 100,
     speaking: false,
     lastHeard: "",

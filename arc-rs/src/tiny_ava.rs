@@ -3,8 +3,8 @@
 //! Port of the reference pipeline in `mallahyari/tiny-ava` (`demo/worker.js`):
 //! text normalisation, Persian neural G2P (a tiny ByT5 encoder/decoder pair,
 //! int8 ONNX) or an English lexicon, phoneme assembly with stress levels, and
-//! one unified VITS-style ONNX model that renders 24 kHz audio for three voices
-//! (Parisa, Mana, Maya) 34–81× faster than real time on CPU.
+//! one unified VITS-style ONNX model that renders 24 kHz audio for four voices
+//! (Parisa, voa_man, Mana, Maya) 34–81× faster than real time on CPU.
 
 use ort::session::Session;
 use ort::value::Tensor;
@@ -157,7 +157,7 @@ impl TinyAva {
         Ok(Self { tts, g2p_enc, g2p_dec, lexicon })
     }
 
-    /// Render text with a voice index (0 Parisa, 2 Mana, 3 Maya) at `speed`×.
+    /// Render text with a voice index (0 Parisa, 1 voa_man, 2 Mana, 3 Maya) at `speed`×.
     pub fn synthesize(&mut self, text: &str, voice: i64, speed: f32) -> Result<Vec<f32>, String> {
         let sentences = split_sentences(text);
         let gap = (SAMPLE_RATE as f32 * SENTENCE_GAP_S).round() as usize;
