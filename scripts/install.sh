@@ -12,7 +12,7 @@
 set -euo pipefail
 
 REPO_URL="https://github.com/PersianBearStudio/arc-beta-0.11.git"
-RELEASE_URL="https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v1.0.0"
+RELEASE_URL="https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v1.1.0"
 TARGET_DIR="${ARC_DIR:-$HOME/arc}"
 SKIP_OPTIONAL=0
 SKIP_UI=0
@@ -71,7 +71,7 @@ banner() {
   grad_line "  / _ \\ | |_) | |"
   grad_line " / ___ \\|  _ <| |___"
   grad_line "/_/   \\_\\_| \\_\\\\____|"
-  printf '%s   Autonomous Reasoning Core · v1.0.0 · Linux / macOS installer%s\n' "$DIM" "$RESET"
+  printf '%s   Autonomous Reasoning Core · v1.1.0 · Linux / macOS installer%s\n' "$DIM" "$RESET"
   echo
 }
 

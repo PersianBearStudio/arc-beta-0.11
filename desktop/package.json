@@ -1,7 +1,7 @@
 {
   "name": "arc-desktop",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.1.0",
   "type": "module",
   "description": "A.R.C — Autonomous Reasoning Core desktop control surface",
   "scripts": {

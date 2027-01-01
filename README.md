@@ -2,17 +2,17 @@
   <img src="docs/branding/banner.png" alt="A.R.C — Autonomous Reasoning Core" width="100%" />
 </div>
 
-<h1 align="center">A.R.C <sup><code>v1.0.0</code></sup></h1>
+<h1 align="center">A.R.C <sup><code>v1.1.0</code></sup></h1>
 
 <p align="center">
   <b>Autonomous Reasoning Core</b> — a local-first AI agent that doesn't just chat.<br/>
-  A native <b>Rust</b> core, <b>54</b> real tools, <b>live thinking</b>, and a bilingual Persian / English cockpit.
+  A native <b>Rust</b> core, <b>55</b> real tools, <b>live thinking</b>, and a bilingual Persian / English cockpit.
 </p>
 
 <p align="center">
   <a href="#english">🇬🇧 English</a> ·
   <a href="#farsi">🇮🇷 فارسی</a> ·
-  <a href="https://github.com/PersianBearStudio/arc-beta-0.11/releases/tag/v1.0.0">⬇ Release</a> ·
+  <a href="https://github.com/PersianBearStudio/arc-beta-0.11/releases/tag/v1.1.0">⬇ Release</a> ·
   <a href="ARCHITECTURE.md">Architecture</a> ·
   <a href="PROJECT_STATUS.md">Status</a>
 </p>
@@ -21,7 +21,7 @@
   <img src="https://img.shields.io/badge/core-Rust%20native-2ee6d6?style=flat-square&labelColor=0b1220&logo=rust&logoColor=white" />
   <img src="https://img.shields.io/badge/tools-55-7ee787?style=flat-square&labelColor=0b1220" />
   <img src="https://img.shields.io/badge/thinking-live%20stream-8b5cf6?style=flat-square&labelColor=0b1220" />
-  <img src="https://img.shields.io/badge/version-1.0.0-2ee6d6?style=flat-square&labelColor=0b1220" />
+  <img src="https://img.shields.io/badge/version-1.1.0-2ee6d6?style=flat-square&labelColor=0b1220" />
   <img src="https://img.shields.io/badge/UI-Persian%20%7C%20English%20(RTL)-f0b429?style=flat-square&labelColor=0b1220" />
   <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-2ee6d6?style=flat-square&labelColor=0b1220" />
   <img src="https://img.shields.io/badge/tests-272%20passing-7ee787?style=flat-square&labelColor=0b1220" />
@@ -64,7 +64,7 @@ Most "AI agents" stop at the chat box. A.R.C is built to **operate the computer*
 - **Default brain is Ultra 550B, with Super VL for vision** — `nvidia/nemotron-3-ultra-550b-a55b` leads `reasoning`, `coding` and `fast` in `config/arc.toml` because it is markedly better at colloquial Persian, follow-ups and live reasoning, with `nvidia/nemotron-3.5-super-vl-120b-a12b` second everywhere and leading `vision` (plus `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` as the vision fallback). When the vision model is unavailable, screenshots are read through the local Windows OCR fallback.
 - **Linux is a first-class citizen** — the native Rust core now builds and runs on Linux and macOS: `shell_run` uses `bash` (falling back to `sh`), process tools use `ps` / `kill`, `app_launch` uses `xdg-open` (or `open` on macOS), clipboard uses `wl-copy` / `xclip` / `xsel` (or `pbcopy`), screen capture uses `gnome-screenshot` / `scrot` / `grim` / ImageMagick (or `screencapture`), browser discovery finds Chrome / Chromium / Edge on every OS, the system prompt reports the real OS and shell, and TLS is now rustls — so building on Linux needs no OpenSSL headers. `cargo check --target x86_64-unknown-linux-gnu` is clean and the binary is exercised on Ubuntu 24.04.
 - **Installers that feel like a product** — gradient banners, step-by-step progress, a prebuilt-core fallback when `cargo` is missing, Linux desktop-helper checks with per-distro hints, an optional `--systemd` user service, and POSIX scripts (`build-core.sh`, `start-server.sh`, `stop-server.sh`) that mirror the PowerShell ones.
-- **Prebuilt cores in the release** — `arc-core-windows-x64.exe` and `arc-core-linux-x64` sit next to the source archives and the install scripts on the [release page](https://github.com/PersianBearStudio/arc-beta-0.11/releases/tag/v1.0.0).
+- **Prebuilt cores in the release** — `arc-core-windows-x64.exe` and `arc-core-linux-x64` sit next to the source archives and the install scripts on the [release page](https://github.com/PersianBearStudio/arc-beta-0.11/releases/tag/v1.1.0).
 - **The native Rust core** (`arc-rs/`, binary `arc-core.exe` on Windows, `arc-core` on Linux/macOS) — a complete replacement for the FastAPI runtime on the hot path:
   - OpenAI-compatible SSE streaming client with reasoning extraction, tool-call deltas, automatic model fallback, 400-parameter adaptation, OpenCode-style output-limit continuation and retry/backoff with `Retry-After`, and real timeouts (60 s headers · 50 s first token · 90 s idle · 900 s total).
   - Native tool-calling agent loop with system prompt, history, repeat guard, approval gate, artifacts and a full mission trace.
@@ -164,7 +164,7 @@ Events emitted during one turn: `turn.started` → `phase.changed` → `reasonin
 ### Download & install
 
 <p align="center">
-  <a href="https://github.com/PersianBearStudio/arc-beta-0.11/releases/tag/v1.0.0"><b>⬇ Download A.R.C v1.0.0</b></a><br/>
+  <a href="https://github.com/PersianBearStudio/arc-beta-0.11/releases/tag/v1.1.0"><b>⬇ Download A.R.C v1.1.0</b></a><br/>
   <sub><code>arc-beta-0.11-source.tar.gz</code> · <code>arc-beta-0.11-source.zip</code> · <code>arc-core-windows-x64.exe</code> · <code>arc-core-linux-x64</code> · <code>install.sh</code> · <code>install.ps1</code></sub>
 </p>
 
@@ -211,7 +211,7 @@ journalctl --user -u arc-server -f
 **From the release archive instead of git:**
 
 ```bash
-curl -fsSL -o arc.tar.gz https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v1.0.0/arc-beta-0.11-source.tar.gz
+curl -fsSL -o arc.tar.gz https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v1.1.0/arc-beta-0.11-source.tar.gz
 tar -xzf arc.tar.gz && cd arc-beta-0.11
 bash scripts/install.sh
 ```
@@ -450,7 +450,7 @@ Proprietary — distributed for evaluation. The owner may relicense. See the pro
 - **مغز پیش‌فرض حالا Ultra 550B است و Super VL برای بینایی** — در `config/arc.toml` حالا `nvidia/nemotron-3-ultra-550b-a55b` در نقش‌های `reasoning`، `coding` و `fast` اول است چون فارسی محاوره‌ای، ادامه‌ی حرف و فکرکردن زنده را خیلی بهتر می‌فهمد؛ `nvidia/nemotron-3.5-super-vl-120b-a12b` همه‌جا دوم است و رهبر `vision` (با `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` به‌عنوان پشتیبان بینایی). وقتی مدل بینایی در دسترس نباشد، اسکرین‌شات‌ها با OCR لوکال ویندوز خوانده می‌شوند.
 - **لینوکس حالا شهروند درجه‌یک است** — هسته‌ی بومی Rust روی لینوکس و مک هم build و اجرا می‌شود: `shell_run` از `bash` (و در نبودش `sh`) استفاده می‌کند، ابزارهای پردازه با `ps` / `kill`، باز کردن با `xdg-open` (یا `open` روی مک)، کلیپ‌بورد با `wl-copy` / `xclip` / `xsel` (یا `pbcopy`)، اسکرین‌شات با `gnome-screenshot` / `scrot` / `grim` / ImageMagick (یا `screencapture`)، پیدا کردن مرورگر Chrome / Chromium / Edge روی هر سیستم‌عامل، پرامپت سیستم سیستم‌عامل و شل واقعی را گزارش می‌کند و TLS حالا rustls است — پس برای build روی لینوکس به هدرهای OpenSSL نیازی نیست. `cargo check --target x86_64-unknown-linux-gnu` بدون خطاست و باینری روی Ubuntu 24.04 تست شده.
 - **نصب‌کننده‌هایی که حس یک محصول را دارند** — بنر گرادیانی، پیشرفت قدم‌به‌قدم، دانلود هسته‌ی آماده وقتی `cargo` نباشد، بررسی ابزارهای میزبان لینوکس با راهنمای هر توزیع، سرویس اختیاری systemd با `--systemd` و اسکریپت‌های POSIX (`build-core.sh`، `start-server.sh`، `stop-server.sh`) که آینه‌ی نسخه‌های PowerShell هستند.
-- **هسته‌های آماده در ریلیز** — `arc-core-windows-x64.exe` و `arc-core-linux-x64` کنار آرشیوهای سورس و اسکریپت‌های نصب در [صفحه‌ی ریلیز](https://github.com/PersianBearStudio/arc-beta-0.11/releases/tag/v1.0.0) قرار دارند.
+- **هسته‌های آماده در ریلیز** — `arc-core-windows-x64.exe` و `arc-core-linux-x64` کنار آرشیوهای سورس و اسکریپت‌های نصب در [صفحه‌ی ریلیز](https://github.com/PersianBearStudio/arc-beta-0.11/releases/tag/v1.1.0) قرار دارند.
 - **هسته‌ی بومی Rust** (`arc-rs/`، خروجی `arc-core.exe` در ویندوز و `arc-core` در لینوکس/مک) — جایگزین کامل FastAPI در مسیر اصلی:
   - کلاینت استریم SSE سازگار با OpenAI با استخراج reasoning، دلتای tool-call، افت‌ادن خودکار به مدل بعدی، سازگارشدن با خطاهای ۴۰۰، ادامه‌ی خودکار پس از سقف توکن خروجی و retry/backoff با `Retry-After` (سبک OpenCode) و timeout واقعی (۶۰ ثانیه هدر · ۵۰ ثانیه اولین توکن · ۹۰ ثانیه سکوت · ۹۰۰ ثانیه کل).
   - حلقه‌ی native tool-calling با پرامپت سیستم، تاریخچه، محافظ تکرار، دروازه‌ی تأیید، artifact و trace کامل ماموریت.
@@ -550,7 +550,7 @@ flowchart LR
 ### دانلود و نصب
 
 <p align="center">
-  <a href="https://github.com/PersianBearStudio/arc-beta-0.11/releases/tag/v1.0.0"><b>⬇ دانلود A.R.C نسخه‌ی ۱.۰</b></a><br/>
+  <a href="https://github.com/PersianBearStudio/arc-beta-0.11/releases/tag/v1.1.0"><b>⬇ دانلود A.R.C نسخه‌ی ۱.۱</b></a><br/>
   <sub><code>arc-beta-0.11-source.tar.gz</code> · <code>arc-beta-0.11-source.zip</code> · <code>arc-core-windows-x64.exe</code> · <code>arc-core-linux-x64</code> · <code>install.sh</code> · <code>install.ps1</code></sub>
 </p>
 
@@ -597,7 +597,7 @@ journalctl --user -u arc-server -f
 **نصب از آرشیو ریلیز به‌جای گیت:**
 
 ```bash
-curl -fsSL -o arc.tar.gz https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v1.0.0/arc-beta-0.11-source.tar.gz
+curl -fsSL -o arc.tar.gz https://github.com/PersianBearStudio/arc-beta-0.11/releases/download/v1.1.0/arc-beta-0.11-source.tar.gz
 tar -xzf arc.tar.gz && cd arc-beta-0.11
 bash scripts/install.sh
 ```
