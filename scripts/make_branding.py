@@ -146,7 +146,7 @@ def banner() -> Image.Image:
 
     # version pill
     pill_font = load_font(22)
-    label = "v1.0.0"
+    label = "v1.1.0"
     pb = draw.textbbox((0, 0), label, font=pill_font)
     pw = pb[2] - pb[0] + 34
     ph = pb[3] - pb[1] + 18

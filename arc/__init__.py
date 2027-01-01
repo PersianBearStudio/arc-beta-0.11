@@ -12,7 +12,7 @@ from __future__ import annotations
 
 __all__ = ["__version__", "get_settings", "build_kernel", "PROJECT_ROOT", "Settings"]
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 
 from pathlib import Path
 
