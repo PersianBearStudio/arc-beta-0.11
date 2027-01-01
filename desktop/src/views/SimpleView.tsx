@@ -78,15 +78,17 @@ export function SimpleView({ onAdvanced }: { onAdvanced: () => void }) {
         ? voice.downloading
           ? t("voice.preparingModel").replace("{percent}", String(Math.round(voice.downloading.percent || 0)))
           : t("voice.connecting")
-        : voice.speaking || voice.phase === "speaking"
-          ? t("simple.speaking")
-          : voice.phase === "hearing" && voice.partial
-            ? voice.partial
-            : voice.phase === "thinking" && !state.isThinking
-              ? t("simple.thinking")
-              : handsFree
-                ? t("voice.listeningHandsFree")
-                : t("simple.listening")
+        : voice.phase === "thinking" && voice.step
+          ? voice.step
+          : voice.speaking || voice.phase === "speaking"
+            ? t("simple.speaking")
+            : voice.phase === "hearing" && voice.partial
+              ? voice.partial
+              : voice.phase === "thinking" && !state.isThinking
+                ? t("simple.thinking")
+                : handsFree
+                  ? t("voice.listeningHandsFree")
+                  : t("simple.listening")
       : state.transcribing
         ? t("simple.transcribing")
         : state.isThinking

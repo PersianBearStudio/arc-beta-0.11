@@ -40,11 +40,11 @@ pub struct TtsVoice {
     pub style: &'static str,
 }
 
-/// tiny-ava v2 ships three voices in one 34.4 MB model. The first entry of each
-/// language is the default; the whole model downloads on first use (~46 MB).
+/// The best voice of each language from the tiny-ava v2 model: Mana (real
+/// studio human Persian, lowest CER) and Maya (English). One 34.4 MB model
+/// holds both; it downloads on first use (~46 MB with the G2P files).
 pub const TTS_VOICES: &[TtsVoice] = &[
     TtsVoice { id: "fa-mana", label: "مانا", lang: "fa", gender: "Female", voice_index: 2, style: "studio" },
-    TtsVoice { id: "fa-parisa", label: "پریسا", lang: "fa", gender: "Female", voice_index: 0, style: "warm" },
     TtsVoice { id: "en-maya", label: "Maya", lang: "en", gender: "Female", voice_index: 3, style: "english" },
 ];
 
@@ -1287,14 +1287,15 @@ mod tests {
     fn voices_default_per_language_and_reject_junk() {
         assert_eq!(resolve_voice(None, "fa").id, "fa-mana");
         assert_eq!(resolve_voice(None, "en").id, "en-maya");
-        assert_eq!(resolve_voice(Some("fa-parisa"), "fa").id, "fa-parisa");
+        assert_eq!(resolve_voice(Some("fa-mana"), "en").id, "fa-mana");
         assert_eq!(resolve_voice(Some("en-maya"), "fa").id, "en-maya");
         assert_eq!(resolve_voice(Some("not a voice!"), "fa").id, "fa-mana");
         assert_eq!(resolve_voice(Some(""), "en").id, "en-maya");
         assert_eq!(resolve_voice(Some("../../etc/passwd"), "fa").id, "fa-mana");
+        // A retired voice id falls back to the best voice of that language.
+        assert_eq!(resolve_voice(Some("fa-parisa"), "fa").id, "fa-mana");
         assert_eq!(resolve_voice(None, "fa").voice_index, 2);
         assert_eq!(resolve_voice(None, "en").voice_index, 3);
-        assert_eq!(resolve_voice(Some("fa-parisa"), "fa").voice_index, 0);
     }
 
     #[test]

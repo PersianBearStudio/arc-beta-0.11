@@ -418,15 +418,30 @@ pub async fn app_launch(_state: &Arc<AppState>, tctx: &TurnCtx, args: &Value) ->
         _ => None,
     };
     let lower = target.to_lowercase();
-    let is_url = lower.starts_with("http://") || lower.starts_with("https://");
-    if is_url || !std::path::Path::new(&target).exists() {
-        let resolved = if is_url {
-            target.clone()
+    let is_url = lower.starts_with("http://")
+        || lower.starts_with("https://")
+        || lower.starts_with("file://")
+        || lower.starts_with("mailto:");
+    let resolved = if is_url {
+        target.clone()
+    } else {
+        resolve_path(&tctx.workspace(), &target).to_string_lossy().to_string()
+    };
+    let resolved_path = std::path::Path::new(&resolved);
+    let exists = !is_url && resolved_path.exists();
+
+    // Executables are started directly so arguments and cwd apply; documents,
+    // folders and URLs go through the shell's file association (start / open /
+    // xdg-open) — spawning a .html or a folder directly fails on Windows.
+    #[cfg(windows)]
+    {
+        let ext = if exists {
+            resolved_path.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase()
         } else {
-            resolve_path(&tctx.workspace(), &target).to_string_lossy().to_string()
+            String::new()
         };
-        #[cfg(windows)]
-        {
+        let direct = exists && matches!(ext.as_str(), "exe" | "com");
+        if !direct {
             let mut cmd = tokio::process::Command::new("cmd");
             cmd.args(["/C", "start", "", &resolved]);
             if !extra_args.trim().is_empty() {
@@ -434,35 +449,77 @@ pub async fn app_launch(_state: &Arc<AppState>, tctx: &TurnCtx, args: &Value) ->
                     cmd.arg(piece);
                 }
             }
+            if let Some(dir) = cwd {
+                cmd.current_dir(dir);
+            }
             cmd.stdin(Stdio::null());
             cmd.stdout(Stdio::null());
-            cmd.stderr(Stdio::null());
+            cmd.stderr(Stdio::piped());
             {
                 use std::os::windows::process::CommandExt;
                 cmd.creation_flags(CREATE_NO_WINDOW);
             }
-            return match cmd.spawn() {
-                Ok(_) => ToolOutcome::ok_data(format!("Launched {resolved}"), json!({ "target": resolved })),
+            return match cmd.output().await {
+                Ok(output) if output.status.success() => {
+                    ToolOutcome::ok_data(format!("Launched {resolved}"), json!({ "target": resolved }))
+                }
+                Ok(output) => {
+                    let detail = String::from_utf8_lossy(&output.stderr).trim().to_string();
+                    let detail = if detail.is_empty() {
+                        format!("start exited with code {}", output.status.code().unwrap_or(-1))
+                    } else {
+                        detail
+                    };
+                    ToolOutcome::fail(format!("cannot launch {resolved}: {detail}"))
+                }
                 Err(error) => ToolOutcome::fail(format!("cannot launch {resolved}: {error}")),
             };
         }
-        #[cfg(not(windows))]
-        {
+    }
+    #[cfg(not(windows))]
+    {
+        let direct = exists && {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                resolved_path
+                    .metadata()
+                    .map(|meta| meta.is_file() && (meta.permissions().mode() & 0o111) != 0)
+                    .unwrap_or(false)
+            }
+            #[cfg(not(unix))]
+            {
+                resolved_path.is_file()
+            }
+        };
+        if !direct {
             let opener = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
             let mut cmd = tokio::process::Command::new(opener);
             cmd.arg(&resolved);
+            if let Some(dir) = cwd {
+                cmd.current_dir(dir);
+            }
             cmd.stdin(Stdio::null());
             cmd.stdout(Stdio::null());
-            cmd.stderr(Stdio::null());
-            return match cmd.spawn() {
-                Ok(_) => ToolOutcome::ok_data(format!("Launched {resolved}"), json!({ "target": resolved })),
+            cmd.stderr(Stdio::piped());
+            return match cmd.output().await {
+                Ok(output) if output.status.success() => {
+                    ToolOutcome::ok_data(format!("Launched {resolved}"), json!({ "target": resolved }))
+                }
+                Ok(output) => {
+                    let detail = String::from_utf8_lossy(&output.stderr).trim().to_string();
+                    ToolOutcome::fail(format!(
+                        "cannot launch {resolved}: {} (install xdg-open / xdg-utils on Linux)",
+                        if detail.is_empty() { "opener failed".to_string() } else { detail }
+                    ))
+                }
                 Err(error) => ToolOutcome::fail(format!(
                     "cannot launch {resolved}: {error} (install xdg-open / xdg-utils on Linux)"
                 )),
             };
         }
     }
-    let path = std::path::PathBuf::from(&target);
+    let path = std::path::PathBuf::from(&resolved);
     let mut cmd = tokio::process::Command::new(&path);
     if !extra_args.trim().is_empty() {
         for piece in extra_args.split_whitespace() {

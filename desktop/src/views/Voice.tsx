@@ -74,14 +74,19 @@ export function VoiceRoom({ onClose }: { onClose?: () => void }) {
         : defaultVoiceFor(lang);
   const activeTts: any[] = status.downloading ?? [];
   const speaking = voice.speaking || voice.phase === "speaking";
-  const phase = voice.active ? voice.phase : speaking ? "speaking" : "idle";
+  const working = voice.phase === "thinking" && voice.working;
+  const narrating = !voice.active && Boolean(voice.step);
+  const phase = voice.active ? voice.phase : speaking ? "speaking" : narrating ? "thinking" : "idle";
   const waveLevel = speaking ? Math.max(voice.outLevel, 0.04) : voice.level;
   const phaseLabel = voice.active
-    ? t(`voice.phase.${voice.phase}`)
+    ? t(`voice.phase.${working ? "working" : voice.phase}`)
     : speaking
       ? t("voice.phase.speaking")
-      : t("state.idle");
+      : narrating
+        ? t(`voice.phase.${voice.working ? "working" : "thinking"}`)
+        : t("state.idle");
   const partial = voice.partial || (speaking ? "" : voice.lastHeard);
+  const stepLine = phase === "thinking" && !partial ? voice.step : "";
   const download = voice.downloading;
   const ttsBusy = activeTts.find((item) => item.kind === "tts");
 
@@ -137,7 +142,7 @@ export function VoiceRoom({ onClose }: { onClose?: () => void }) {
         </div>
         <div className="drawer-body voice-room">
           <div className="voice-grid">
-            <section className="voice-hero" data-phase={phase}>
+            <section className="voice-hero" data-phase={phase} data-working={voice.working ? "1" : "0"}>
               <div className="voice-hero-bg" aria-hidden="true">
                 <span className="voice-blob a" />
                 <span className="voice-blob b" />
@@ -173,17 +178,35 @@ export function VoiceRoom({ onClose }: { onClose?: () => void }) {
 
               <Waveform level={waveLevel} active={voice.active || speaking} phase={phase} />
 
-              <div className={`voice-live-text ${voice.partial ? "live" : ""} ${phase === "thinking" ? "thinking" : ""}`} dir="auto">
-                {phase === "thinking" && !partial ? (
+              <div
+                className={`voice-live-text ${voice.partial ? "live" : ""} ${phase === "thinking" ? "thinking" : ""} ${stepLine ? "working" : ""}`}
+                dir="auto"
+              >
+                {phase === "thinking" && !partial && !stepLine ? (
                   <span className="voice-typing" aria-label={t("voice.phase.thinking")}>
                     <i />
                     <i />
                     <i />
                   </span>
                 ) : (
-                  partial || (voice.active ? t("voice.transcriptHint") : t("voice.heroHint"))
+                  partial || stepLine || (voice.active ? t("voice.transcriptHint") : t("voice.heroHint"))
                 )}
               </div>
+
+              {voice.steps.length > 0 && (
+                <div className="voice-steps" aria-live="polite">
+                  {voice.steps.slice(-4).map((step) => (
+                    <span key={step.id} className={`voice-step ${step.state}`}>
+                      <i className="voice-step-mark" aria-hidden="true">
+                        {step.state === "done" ? <Icon name="check" size={11} /> : step.state === "failed" ? "!" : <em />}
+                      </i>
+                      <span className="voice-step-text" dir="auto">
+                        {step.text}
+                      </span>
+                    </span>
+                  ))}
+                </div>
+              )}
 
               {download && (
                 <div className="voice-download">
@@ -341,6 +364,20 @@ export function VoiceRoom({ onClose }: { onClose?: () => void }) {
                   >
                     <Icon name="play" size={14} />
                     {t("voice.speakTest")}
+                  </button>
+                </div>
+                <div className="voice-toggle-row">
+                  <span className="voice-toggle-copy">
+                    <b>{t("voice.narrate")}</b>
+                    <em>{t("voice.narrateSub")}</em>
+                  </span>
+                  <button
+                    className={`switch ${state.voiceNarration ? "on" : ""}`}
+                    onClick={() => actions.setVoiceNarration(!state.voiceNarration)}
+                    aria-pressed={state.voiceNarration}
+                    aria-label={t("voice.narrate")}
+                  >
+                    <i />
                   </button>
                 </div>
                 {voice.ttsFailed && <div className="voice-error">{t("voice.ttsFailed")}</div>}

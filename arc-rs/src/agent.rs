@@ -346,7 +346,7 @@ pub async fn run_turn(
     }
     messages.push(json!({ "role": "user", "content": user_content }));
 
-    let max_steps = settings.max_tool_calls.max(1) as usize;
+    let mut max_steps = settings.max_tool_calls.max(1) as usize;
     let wall_clock = settings.max_wall_clock_s.max(10.0);
 
     let mut reasoning_entries: Vec<Value> = Vec::new();
@@ -589,7 +589,8 @@ pub async fn run_turn(
         }));
 
         let mut stop_loop = false;
-        for call in &outcome.tool_calls {
+        let mut repeat_stop = false;
+        for (call_pos, call) in outcome.tool_calls.iter().enumerate() {
             if cancel.load(Ordering::SeqCst) {
                 cancelled = true;
                 stop_loop = true;
@@ -678,8 +679,20 @@ pub async fn run_turn(
                 // same call is told "not run" forever and the loop never reaches the cap.
                 signatures.push((signature, false));
                 if repeats >= 2 {
-                    last_error = Some("the agent kept repeating an action that already ran".into());
-                    stop_loop = true;
+                    // A stuck model should still finish like a person would: answer
+                    // with what it has instead of failing the whole turn with a raw
+                    // error. Every unanswered tool call gets a reply so the forced
+                    // final step is a valid request.
+                    for rest in outcome.tool_calls.iter().skip(call_pos + 1) {
+                        messages.push(json!({
+                            "role": "tool",
+                            "tool_call_id": rest.id,
+                            "name": rest.name,
+                            "content": "NOT RUN: the agent is finishing with a final answer."
+                        }));
+                    }
+                    max_steps = step + 2;
+                    repeat_stop = true;
                     break;
                 }
                 continue;
@@ -869,6 +882,9 @@ pub async fn run_turn(
         }
         if stop_loop {
             break;
+        }
+        if repeat_stop {
+            continue;
         }
         if cancel.load(Ordering::SeqCst) {
             cancelled = true;

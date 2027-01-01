@@ -30,7 +30,12 @@ impl BrowserSession {
 struct Cdp {
     ws: WebSocketStream<MaybeTlsStream<TcpStream>>,
     next_id: u64,
-    child: tokio::process::Child,
+    child: Option<tokio::process::Child>,
+    port: u16,
+}
+
+fn port_file(state: &Arc<AppState>) -> PathBuf {
+    state.settings.get().data_dir().join("cache").join("arc-browser.port")
 }
 
 pub fn find_browser_path() -> Option<PathBuf> {
@@ -103,13 +108,113 @@ async fn free_port() -> u16 {
     9333
 }
 
+async fn attach(port: u16, state: &Arc<AppState>) -> Result<Cdp, String> {
+    let base = format!("http://127.0.0.1:{port}");
+    let response = state
+        .http
+        .get(format!("{base}/json/version"))
+        .timeout(Duration::from_millis(900))
+        .send()
+        .await
+        .map_err(|e| format!("no browser on port {port}: {e}"))?;
+    if !response.status().is_success() {
+        return Err(format!("port {port} did not answer as a browser"));
+    }
+    let version: Value = response
+        .json()
+        .await
+        .map_err(|e| format!("unexpected answer on port {port}: {e}"))?;
+    if version.get("webSocketDebuggerUrl").is_none() {
+        return Err(format!("port {port} is not a browser"));
+    }
+    let mut ws_url = String::new();
+    if let Ok(list) = state.http.get(format!("{base}/json/list")).timeout(Duration::from_millis(900)).send().await {
+        if let Ok(targets) = list.json::<Value>().await {
+            if let Some(targets) = targets.as_array() {
+                for target in targets {
+                    if target.get("type").and_then(|v| v.as_str()) == Some("page") {
+                        if let Some(url) = target.get("webSocketDebuggerUrl").and_then(|v| v.as_str()) {
+                            ws_url = url.to_string();
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if ws_url.is_empty() {
+        ws_url = new_page_target(state, &base).await?;
+    }
+    let (ws, _) = connect_async(&ws_url)
+        .await
+        .map_err(|e| format!("cannot attach to the browser page: {e}"))?;
+    let mut cdp = Cdp {
+        ws,
+        next_id: 1,
+        child: None,
+        port,
+    };
+    let _ = cdp.call("Page.enable", json!({})).await;
+    let _ = cdp.call("Runtime.enable", json!({})).await;
+    Ok(cdp)
+}
+
+async fn new_page_target(state: &Arc<AppState>, base: &str) -> Result<String, String> {
+    for attempt in 0..10 {
+        let request = if attempt % 2 == 0 {
+            state.http.put(format!("{base}/json/new?about:blank"))
+        } else {
+            state.http.get(format!("{base}/json/new?about:blank"))
+        };
+        if let Ok(response) = request.timeout(Duration::from_secs(5)).send().await {
+            if let Ok(body) = response.json::<Value>().await {
+                if let Some(url) = body.get("webSocketDebuggerUrl").and_then(|v| v.as_str()) {
+                    return Ok(url.to_string());
+                }
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(300)).await;
+    }
+    Err("the browser did not create a page target".into())
+}
+
 async fn launch(headless: bool, state: &Arc<AppState>) -> Result<Cdp, String> {
     let exe = find_browser().ok_or_else(|| {
         "no Chromium browser found (install Microsoft Edge, Google Chrome or Chromium, or set ARC_BROWSER_PATH)".to_string()
     })?;
+    let cache = state.settings.get().data_dir().join("cache");
+    let _ = std::fs::create_dir_all(&cache);
+    let port_path = port_file(state);
+
+    // A controlled browser from an earlier run (or a lost connection) may still be alive.
+    if let Ok(saved) = std::fs::read_to_string(&port_path) {
+        if let Ok(port) = saved.trim().parse::<u16>() {
+            if let Ok(cdp) = attach(port, state).await {
+                return Ok(cdp);
+            }
+        }
+        let _ = std::fs::remove_file(&port_path);
+    }
+
+    let shared = cache.join("arc-browser");
+    let cdp = match launch_with(&exe, headless, &shared, state).await {
+        Ok(cdp) => cdp,
+        Err(first) => {
+            // The shared profile can be locked by a browser we no longer control.
+            let stamp = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+            let fresh = cache.join(format!("arc-browser-{stamp}"));
+            launch_with(&exe, headless, &fresh, state)
+                .await
+                .map_err(|second| format!("{first}; a fresh browser profile also failed: {second}"))?
+        }
+    };
+    let _ = std::fs::write(&port_path, cdp.port.to_string());
+    Ok(cdp)
+}
+
+async fn launch_with(exe: &PathBuf, headless: bool, profile: &PathBuf, state: &Arc<AppState>) -> Result<Cdp, String> {
     let port = free_port().await;
-    let profile = state.settings.get().data_dir().join("cache").join("arc-browser");
-    let _ = std::fs::create_dir_all(&profile);
+    let _ = std::fs::create_dir_all(profile);
     let mut args: Vec<String> = vec![
         format!("--remote-debugging-port={port}"),
         format!("--user-data-dir={}", profile.to_string_lossy()),
@@ -127,7 +232,7 @@ async fn launch(headless: bool, state: &Arc<AppState>) -> Result<Cdp, String> {
         args.insert(0, "--headless=new".into());
         args.insert(1, "--disable-gpu".into());
     }
-    let mut command = tokio::process::Command::new(&exe);
+    let mut command = tokio::process::Command::new(exe);
     command.args(&args);
     command.stdin(std::process::Stdio::null());
     command.stdout(std::process::Stdio::null());
@@ -158,38 +263,27 @@ async fn launch(headless: bool, state: &Arc<AppState>) -> Result<Cdp, String> {
     }
     if !ready {
         let _ = child.kill().await;
+        let _ = child.wait().await;
         return Err("the browser did not expose its debugging port in time".into());
     }
 
     // Open a page target and connect to its WebSocket.
-    let mut ws_url = String::new();
-    for attempt in 0..10 {
-        let request = if attempt % 2 == 0 {
-            state.http.put(format!("{base}/json/new?about:blank"))
-        } else {
-            state.http.get(format!("{base}/json/new?about:blank"))
-        };
-        if let Ok(response) = request.timeout(Duration::from_secs(5)).send().await {
-            if let Ok(body) = response.json::<Value>().await {
-                if let Some(url) = body.get("webSocketDebuggerUrl").and_then(|v| v.as_str()) {
-                    ws_url = url.to_string();
-                    break;
-                }
-            }
+    let ws_url = match new_page_target(state, &base).await {
+        Ok(url) => url,
+        Err(error) => {
+            let _ = child.kill().await;
+            let _ = child.wait().await;
+            return Err(error);
         }
-        tokio::time::sleep(Duration::from_millis(300)).await;
-    }
-    if ws_url.is_empty() {
-        let _ = child.kill().await;
-        return Err("the browser did not create a page target".into());
-    }
+    };
     let (ws, _) = connect_async(&ws_url)
         .await
         .map_err(|e| format!("cannot attach to the browser page: {e}"))?;
     let mut cdp = Cdp {
         ws,
         next_id: 1,
-        child,
+        child: Some(child),
+        port,
     };
     let _ = cdp.call("Page.enable", json!({})).await;
     let _ = cdp.call("Runtime.enable", json!({})).await;
@@ -657,8 +751,20 @@ pub async fn browser_wait(state: &Arc<AppState>, _tctx: &TurnCtx, args: &Value) 
 pub async fn browser_close(state: &Arc<AppState>, _tctx: &TurnCtx, _args: &Value) -> ToolOutcome {
     let mut guard = state.browser.inner.lock().await;
     if let Some(mut cdp) = guard.take() {
-        let _ = cdp.ws.close(None).await;
-        let _ = cdp.child.kill().await;
+        let port_path = port_file(state);
+        if cdp.child.is_some() {
+            let _ = cdp.ws.close(None).await;
+            if let Some(child) = cdp.child.as_mut() {
+                let _ = child.kill().await;
+            }
+            let _ = std::fs::remove_file(&port_path);
+        } else {
+            let closed = cdp.call("Browser.close", json!({})).await.is_ok();
+            let _ = cdp.ws.close(None).await;
+            if closed {
+                let _ = std::fs::remove_file(&port_path);
+            }
+        }
         ToolOutcome::ok("Browser closed.")
     } else {
         ToolOutcome::ok("No browser session was open.")

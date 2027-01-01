@@ -460,6 +460,17 @@ export function Settings({ onOpenSettings }: { onOpenSettings: () => void }) {
               </button>
             </div>
             <div className="sheet-row">
+              <span>{t("voice.narrate")}</span>
+              <button
+                className={`switch ${state.voiceNarration ? "on" : ""}`}
+                onClick={() => actions.setVoiceNarration(!state.voiceNarration)}
+                aria-pressed={state.voiceNarration}
+                aria-label={t("voice.narrate")}
+              >
+                <i />
+              </button>
+            </div>
+            <div className="sheet-row">
               <span>{t("home.showReasoning")}</span>
               <button
                 className={`switch ${state.showReasoning ? "on" : ""}`}
