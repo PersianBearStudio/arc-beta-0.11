@@ -86,8 +86,18 @@ pub async fn capture_screen(
             ),
         },
     };
+    let overlay = crate::desktop::cursor_overlay_position();
+    let cursor_code = match overlay {
+        Some((cx, cy, color)) => {
+            let (r, g, b) = crate::desktop::parse_hex_color(&color);
+            format!(
+                "$arcX = {cx} - $b.X; $arcY = {cy} - $b.Y; if ($arcX -ge 0 -and $arcY -ge 0 -and $arcX -lt $b.Width -and $arcY -lt $b.Height) {{ $arcPts = @((New-Object System.Drawing.Point($arcX, $arcY)), (New-Object System.Drawing.Point(($arcX - 14), ($arcY - 8))), (New-Object System.Drawing.Point(($arcX - 9), $arcY)), (New-Object System.Drawing.Point(($arcX - 14), ($arcY + 8)))); $g.FillPolygon((New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(235, {r}, {g}, {b}))), $arcPts); $arcPen = New-Object System.Drawing.Pen([System.Drawing.Color]::FromArgb(230, 255, 255, 255), 1); $g.DrawPolygon($arcPen, $arcPts); $arcPen.Dispose() }} "
+            )
+        }
+        None => String::new(),
+    };
     let script = format!(
-        "Add-Type -AssemblyName System.Windows.Forms; Add-Type -AssemblyName System.Drawing; {region_code}; $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height; $g = [System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size); $bmp.Save('{path_str}', [System.Drawing.Imaging.ImageFormat]::Png); $g.Dispose(); $bmp.Dispose(); Write-Output (\"$($b.Width)x$($b.Height)\")"
+        "Add-Type -AssemblyName System.Windows.Forms; Add-Type -AssemblyName System.Drawing; Add-Type -TypeDefinition 'using System.Runtime.InteropServices; public class ArcDpi {{ [DllImport(\"user32.dll\")] public static extern bool SetProcessDPIAware(); }}'; [ArcDpi]::SetProcessDPIAware() | Out-Null; {region_code}; $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height; $g = [System.Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size); {cursor_code}$bmp.Save('{path_str}', [System.Drawing.Imaging.ImageFormat]::Png); $g.Dispose(); $bmp.Dispose(); Write-Output (\"$($b.Width)x$($b.Height)\")"
     );
     let result = run_command("powershell", &powershell(&script), None, 30).await?;
     if result.code != 0 || !path.is_file() {

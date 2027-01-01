@@ -108,7 +108,8 @@ fn system_prompt(workspace: &Path, memory_block: &str, has_vision: bool) -> Stri
 {shell_line}\
 - Web: web_fetch (URL → readable text), web_search (DuckDuckGo).\n\
 - Browser (real Chrome/Edge/Chromium window, one page kept alive between calls): browser_open → browser_read / browser_click / browser_type / browser_screenshot / browser_eval / browser_wait / browser_close. After a click, call browser_read to see what changed.\n\
-- Screen & images: screen_capture (PNG path), screen_describe (a vision model reads an image or the screen), send_image (show an image to the user in the chat).\n\
+- Screen & images: screen_capture (PNG path), screen_describe (a vision model reads an image or the screen), send_image (show an image to the user in the chat).
+- Desktop control: computer — real mouse/keyboard on the Windows desktop. Actions: windows (list open windows + screen-pixel rects), position (real cursor and foreground window), move, click, double_click, right_click, scroll, drag, type, key. Locate a target with screen_capture + screen_describe (or computer windows), then act on its screen-pixel coordinates; pass window='<part of title>' to bring the right window to the front first. When the user enables the virtual pointer it glides to every target.\n\
 - Code: git_status, git_diff, git_log, git_commit, git_branch, run_tests, project_detect, code_read_symbols, worktree_create / worktree_list / worktree_remove (isolated git worktrees).\n\
 - Planning & interaction: todowrite (keep a task list for multi-step work), question (ask the user with choices and wait for the answer), skill (load a skill's SKILL.md instructions), subagent (delegate a self-contained subtask to a child agent), batch (run up to 8 independent tool calls in parallel), session_rename.\n\
 - Memory: memory_remember, memory_recall, memory_forget.\n"
@@ -402,20 +403,43 @@ pub async fn run_turn(
             );
         };
         let base_index = steps.len();
+        let mut streamed: std::collections::HashMap<u64, (usize, String, std::time::Instant)> =
+            std::collections::HashMap::new();
         let mut tool_cb = |call_index: u64, name: &str, raw_args: &str| {
             let args = crate::llm::parse_arguments(raw_args);
             let task_id = format!("{mission_id}-{}", base_index + call_index as usize);
             let title = native_title("", name, &args);
-            state.bus.publish(
-                "task.updated",
-                json!({
-                    "task_id": task_id, "title": title, "description": summarize_call(name, &args),
-                    "tool": name, "args": args, "acceptance": "", "status": "running",
-                    "result": "", "error": null, "duration_ms": 0.0
-                }),
-                Some(&session_id),
-                Some(&mission_id),
-            );
+            let first_fragment = !streamed.contains_key(&call_index);
+            if first_fragment {
+                state.bus.publish(
+                    "task.updated",
+                    json!({
+                        "task_id": task_id, "title": title, "description": summarize_call(name, &args),
+                        "tool": name, "args": args, "acceptance": "", "status": "running",
+                        "result": "", "error": null, "duration_ms": 0.0
+                    }),
+                    Some(&session_id),
+                    Some(&mission_id),
+                );
+            }
+            let entry = streamed.entry(call_index).or_insert_with(|| (0usize, String::new(), std::time::Instant::now()));
+            if raw_args.len() > entry.0 {
+                entry.1.push_str(&raw_args[entry.0..]);
+                entry.0 = raw_args.len();
+            }
+            if !entry.1.is_empty() && entry.2.elapsed() >= std::time::Duration::from_millis(70) {
+                let chunk = std::mem::take(&mut entry.1);
+                entry.2 = std::time::Instant::now();
+                state.bus.publish(
+                    "tool.delta",
+                    json!({
+                        "task_id": task_id, "call_index": call_index, "tool": name,
+                        "delta": chunk, "chars": entry.0
+                    }),
+                    Some(&session_id),
+                    Some(&mission_id),
+                );
+            }
         };
         let mut status_cb = |payload: Value| {
             state.bus.publish(

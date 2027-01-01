@@ -164,7 +164,7 @@ const initialState: AppState = {
   speakReplies: false,
   voiceNarration: true,
   readingMessageId: null,
-  showReasoning: true,
+  showReasoning: false,
   liveTrace: {},
   liveStatus: null,
   transcribing: false,
@@ -275,7 +275,7 @@ export const actions = {
       if (speak === "0" || speak === "1") commit({ speakReplies: speak === "1" });
       const narrate = localStorage.getItem("arc.voiceNarration");
       if (narrate === "0" || narrate === "1") commit({ voiceNarration: narrate === "1" });
-      const reasoning = localStorage.getItem("arc.showReasoning");
+      const reasoning = localStorage.getItem("arc.showModelReasoning");
       if (reasoning === "0" || reasoning === "1") commit({ showReasoning: reasoning === "1" });
       const voiceName = localStorage.getItem("arc.voiceName") || "";
       const voiceRate = Number(localStorage.getItem("arc.voiceRate") || "100");
@@ -1080,7 +1080,7 @@ export const actions = {
   setShowReasoning(value: boolean) {
     commit({ showReasoning: value });
     try {
-      localStorage.setItem("arc.showReasoning", value ? "1" : "0");
+      localStorage.setItem("arc.showModelReasoning", value ? "1" : "0");
     } catch {
       /* ignore */
     }
@@ -1366,6 +1366,8 @@ export function applyEvent(event: StreamEvent) {
         "reasoning",
         "tool.started",
         "tool.finished",
+        "tool.delta",
+        "task.updated",
         "approval.requested",
         "question.requested",
       ].includes(kind)
@@ -1379,7 +1381,7 @@ export function applyEvent(event: StreamEvent) {
   // chat on screen.
   if (
     event.session_id &&
-    ["token", "reasoning", "phase.changed", "agent.status", "assistant.message", "assistant.stored", "turn.started", "turn.finished"].includes(kind)
+    ["token", "reasoning", "phase.changed", "agent.status", "assistant.message", "assistant.stored", "turn.started", "turn.finished", "tool.delta", "task.updated"].includes(kind)
   ) {
     if (state.activeSessionId && event.session_id !== state.activeSessionId) {
       if (kind === "turn.finished") void actions.loadSessions();
@@ -1501,8 +1503,14 @@ export function applyEvent(event: StreamEvent) {
         const index = step.id
           ? steps.findIndex((item) => item.id === step.id)
           : steps.findIndex((item) => item.title === step.title);
-        if (index >= 0) steps[index] = { ...steps[index], ...step, artifacts: steps[index].artifacts };
-        else steps.push(step);
+        if (index >= 0) {
+          steps[index] = {
+            ...steps[index],
+            ...step,
+            artifacts: steps[index].artifacts,
+            ...(step.status !== "running" || Object.keys(step.args || {}).length > 0 ? { stream: undefined } : {}),
+          };
+        } else steps.push(step);
         return { liveTrace: { ...current.liveTrace, steps } };
       });
       pushActivity({
@@ -1510,6 +1518,31 @@ export function applyEvent(event: StreamEvent) {
         title: String(data.title || ""),
         detail: `${data.status}${data.tool ? ` · ${data.tool}` : ""}${data.error ? ` · ${data.error}` : ""}`,
         ok: data.status === "done",
+      });
+      break;
+    }
+    case "tool.delta": {
+      const delta = String(data.delta || "");
+      if (!delta) break;
+      const taskId = data.task_id ? String(data.task_id) : "";
+      const tool = String(data.tool || "");
+      commit((current) => {
+        const steps = [...(current.liveTrace.steps ?? [])];
+        const index = taskId ? steps.findIndex((item) => item.id === taskId) : -1;
+        if (index < 0) {
+          steps.push({
+            id: taskId || undefined,
+            title: tool || "…",
+            tool,
+            args: {},
+            status: "running",
+            stream: delta.slice(-200000),
+          });
+        } else {
+          const merged = (steps[index].stream || "") + delta;
+          steps[index] = { ...steps[index], status: "running", stream: merged.slice(-200000) };
+        }
+        return { liveTrace: { ...current.liveTrace, steps } };
       });
       break;
     }

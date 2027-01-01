@@ -27,6 +27,16 @@ function renderArgs(args?: Record<string, any>): string {
     .join("   ");
 }
 
+/** Long file payload written by a step, shown as a collapsible code block. */
+function codeFromArgs(args?: Record<string, any>): string {
+  if (!args) return "";
+  for (const key of ["content", "new_string", "patch"]) {
+    const value = args[key];
+    if (typeof value === "string" && value.trim().length > 160) return value;
+  }
+  return "";
+}
+
 function phaseLabelT(phase: string, t: T): string {
   const key = `phase.${phase}`;
   const label = t(key);
@@ -218,6 +228,12 @@ export function TraceView({
                       )}
                       {renderArgs(step.args) && (
                         <div className="trace-step-args">{renderArgs(step.args)}</div>
+                      )}
+                      {codeFromArgs(step.args) && (
+                        <details className="trace-step-code-wrap">
+                          <summary>{lang === "fa" ? "نمایش کد نوشته‌شده" : "Show the written code"}</summary>
+                          <pre className="trace-step-code">{codeFromArgs(step.args)}</pre>
+                        </details>
                       )}
                       {step.error && <div className="trace-step-error">{step.error}</div>}
                       {!step.error && step.result && (

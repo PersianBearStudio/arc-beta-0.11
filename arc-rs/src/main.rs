@@ -6,7 +6,9 @@ mod builtin;
 mod bus;
 mod config;
 mod db;
+mod desktop;
 mod llm;
+mod piper;
 mod questions;
 mod server;
 mod tiny_ava;
@@ -43,6 +45,9 @@ fn build_state(settings: Settings) -> Result<Arc<AppState>, String> {
         .build()
         .map_err(|e| format!("cannot build the HTTP client: {e}"))?;
     let voice = Arc::new(voice::VoiceEngine::new(&root, bus.clone(), http.clone()));
+    if settings.get().cursor_enabled && desktop::available() {
+        desktop::controller().set_enabled(true, Some(&settings.get().cursor_color));
+    }
     Ok(Arc::new(AppState {
         settings,
         db,
