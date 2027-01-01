@@ -372,6 +372,7 @@ The OpenCode-parity tools (`edit`, `glob`, `grep`, `todowrite`, `question`, `ski
 - Keys resolve from environment → OS secure storage (DPAPI on Windows) → `.env`. They never appear in source, logs or the UI; `.env`, `data/` and `config/arc.local.toml` are git-ignored.
 - The local profile runs LOW/MEDIUM actions autonomously; **HIGH/CRITICAL actions always require a human**, and OS-damaging paths/commands stay blocked.
 - Non-loopback traffic (a tunnel, a second machine) needs the access token: `?token=…` sets an `arc_token` cookie, or send `X-ARC-Token` / `Authorization: Bearer`.
+- Want the UI on a public HTTPS link? `scripts\public-tunnel\` ships a Cloudflare Worker + Durable Object tunnel with a local connector: `start-public.ps1` prints `https://…workers.dev/ui/?token=…`, the access token stays enforced (HTTP and `/ws`), streaming and WebSockets pass through, and no port forwarding or admin rights are needed. See [scripts/public-tunnel/README.md](scripts/public-tunnel/README.md).
 
 ### Development
 
@@ -750,6 +751,7 @@ vision    = ["nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"]
 - کلیدها از محیط ← حافظه‌ی امن سیستم (DPAPI در ویندوز) ← `.env` خوانده می‌شوند و هرگز در سورس، لاگ یا UI ظاهر نمی‌شوند؛ `.env`، `data/` و `config/arc.local.toml` در gitignore هستند.
 - پروفایل محلی کارهای LOW/MEDIUM را خودکار انجام می‌دهد؛ **کارهای HIGH/CRITICAL همیشه انسان را می‌خواهند** و مسیرها/دستورهای آسیب‌زن به سیستم مسدود می‌مانند.
 - ترافیک غیرحلقه‌ای (تونل یا دستگاه دوم) توکن دسترسی می‌خواهد: `?token=…` کوکی `arc_token` می‌سازد، یا هدر `X-ARC-Token` / `Authorization: Bearer` بفرستید.
+- UI را روی لینک عمومی HTTPS می‌خواهی؟ پوشه‌ی `scripts\public-tunnel\` یک تونل Cloudflare Worker + Durable Object با کانکتور محلی دارد: `start-public.ps1` لینک `https://…workers.dev/ui/?token=…` را چاپ می‌کند، توکن دسترسی همچنان برای HTTP و `/ws` اجباری است، استریم و WebSocket از تونل رد می‌شوند و نه port forwarding لازم است نه دسترسی ادمین. راهنما: [scripts/public-tunnel/README.md](scripts/public-tunnel/README.md).
 
 ### توسعه
 
