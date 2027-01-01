@@ -788,23 +788,43 @@ export function Home({
               event.target.value = "";
             }}
           />
-          {voice.active && (
-            <div className={`voice-live ${voice.phase}`} role="status" aria-live="polite">
-              <span className="voice-live-bars" aria-hidden="true">
-                {[0, 1, 2, 3, 4].map((index) => (
-                  <i key={index} style={{ transform: `scaleY(${0.25 + Math.min(1, level * (1 + index * 0.3))})` }} />
-                ))}
+          {(voice.active || voice.speaking) && (
+            <div className={`voice-live ${voice.active ? voice.phase : "speaking"}`} role="status" aria-live="polite">
+              <span className="voice-live-orb" aria-hidden="true">
+                <i />
               </span>
-              <span className="voice-live-phase">{t(`voice.phase.${voice.phase}`)}</span>
-              <span className="voice-live-text">{voicePartial || voice.lastHeard || ""}</span>
-              {voice.speaking && (
-                <button className="voice-live-stop" onClick={() => actions.stopSpeaking()}>
-                  {t("voice.stopSpeaking")}
-                </button>
-              )}
-              <button className="voice-live-stop" onClick={() => actions.stopVoice()}>
-                {t("voice.end")}
-              </button>
+              <span className="voice-live-bars" aria-hidden="true">
+                {[0, 1, 2, 3, 4, 5, 6].map((index) => {
+                  const live = voice.speaking || voice.phase === "speaking" ? Math.max(voice.outLevel, 0.05) : level;
+                  return <i key={index} style={{ transform: `scaleY(${0.18 + Math.min(1, live * (1 + index * 0.22))})` }} />;
+                })}
+              </span>
+              <span className="voice-live-phase">{voice.active ? t(`voice.phase.${voice.phase}`) : t("voice.phase.speaking")}</span>
+              <span className="voice-live-text" dir="auto">
+                {voicePartial || (voice.speaking ? "" : voice.lastHeard) || ""}
+              </span>
+              <span className="voice-live-actions">
+                {(voice.speaking || voice.phase === "speaking") && (
+                  <button
+                    className="voice-live-stop"
+                    onClick={() => actions.stopSpeaking()}
+                    title={t("voice.stopSpeaking")}
+                    aria-label={t("voice.stopSpeaking")}
+                  >
+                    <Icon name="stop" size={13} />
+                  </button>
+                )}
+                {voice.active && (
+                  <button
+                    className="voice-live-stop"
+                    onClick={() => actions.stopVoice()}
+                    title={t("voice.end")}
+                    aria-label={t("voice.end")}
+                  >
+                    <Icon name="close" size={13} />
+                  </button>
+                )}
+              </span>
             </div>
           )}
           <div className={`input-shell ${recording ? "listening" : ""}`}>

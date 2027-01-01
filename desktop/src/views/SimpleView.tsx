@@ -169,14 +169,12 @@ export function SimpleView({ onAdvanced }: { onAdvanced: () => void }) {
       <div className="simple-orb">
         <Orb size={isEmpty ? 150 : 84} state={orbState} />
         <div className="simple-status">{statusLabel}</div>
-        {recording && (voice.phase === "listening" || voice.phase === "hearing") && (
-          <div className="level-bars" aria-hidden="true">
-            {[0, 1, 2, 3, 4, 5, 6].map((index) => (
-              <i
-                key={index}
-                style={{ transform: `scaleY(${0.25 + Math.min(1, level * (1 + index * 0.22))})` }}
-              />
-            ))}
+        {(recording || voice.speaking || voice.phase === "speaking") && (
+          <div className={`level-bars ${voice.speaking || voice.phase === "speaking" ? "speaking" : ""}`} aria-hidden="true">
+            {[0, 1, 2, 3, 4, 5, 6].map((index) => {
+              const live = voice.speaking || voice.phase === "speaking" ? Math.max(voice.outLevel, 0.05) : level;
+              return <i key={index} style={{ transform: `scaleY(${0.25 + Math.min(1, live * (1 + index * 0.22))})` }} />;
+            })}
           </div>
         )}
       </div>
@@ -232,13 +230,22 @@ export function SimpleView({ onAdvanced }: { onAdvanced: () => void }) {
       <div className="simple-composer">
         {micError && <div className="simple-error">{micError}</div>}
         <button
-          className={`mic-btn ${recording ? "recording" : ""}`}
-          onClick={() => void toggleMic()}
+          className={`mic-btn ${recording ? "recording" : ""} ${voice.speaking && !recording ? "speaking" : ""}`}
+          onClick={() => {
+            if (voice.speaking && !recording) actions.stopSpeaking();
+            else void toggleMic();
+          }}
           disabled={state.transcribing || requesting}
-          title={recording ? t("voice.stopListening") : t("simple.mic")}
-          aria-label={recording ? t("voice.stopListening") : t("simple.mic")}
+          title={voice.speaking && !recording ? t("voice.stopSpeaking") : recording ? t("voice.stopListening") : t("simple.mic")}
+          aria-label={voice.speaking && !recording ? t("voice.stopSpeaking") : recording ? t("voice.stopListening") : t("simple.mic")}
         >
-          {requesting ? <span className="spinner" /> : recording ? <span className="mic-square" /> : <span className="mic-glyph">🎙</span>}
+          {requesting ? (
+            <span className="spinner" />
+          ) : recording || voice.speaking ? (
+            <span className="mic-square" />
+          ) : (
+            <span className="mic-glyph">🎙</span>
+          )}
         </button>
         <button
           className={`mic-btn voice-mode ${handsFree ? "recording" : ""}`}

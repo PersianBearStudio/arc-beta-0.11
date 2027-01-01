@@ -1,6 +1,6 @@
 //! Voice chat: on-device speech recognition with TinyASR (INT4 Zipformer,
-//! streaming + end-of-turn detection) and neural text-to-speech over the
-//! Microsoft Edge read-aloud voices.
+//! streaming + end-of-turn detection) and on-device neural text-to-speech with
+//! tiny-ava v2 (8.2M-parameter Persian + English voice model on ONNX Runtime).
 //!
 //! The browser streams 16 kHz mono PCM over `/ws/voice`; a worker thread runs
 //! the recognizer and pushes partial / commit / final transcript events back.
@@ -16,7 +16,7 @@ use flate2::read::GzDecoder;
 use futures_util::StreamExt;
 use serde_json::{json, Value};
 use std::collections::HashMap;
-use std::io::{Read, Write};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -26,15 +26,26 @@ use tokio::sync::{mpsc::UnboundedSender, Mutex as AsyncMutex};
 pub const SAMPLE_RATE: u32 = 16_000;
 pub const MODEL_BASE: &str = "https://huggingface.co/TelegramMessenger/TinyASR/resolve/main/models/";
 
-/// Curated Edge read-aloud voices. The first entry of each language is the
-/// default; the UI offers the rest as a picker.
-pub const TTS_VOICES: &[(&str, &str, &str, &str)] = &[
-    ("fa-IR-DilaraNeural", "دلارا", "fa", "Female"),
-    ("fa-IR-FaridNeural", "فرید", "fa", "Male"),
-    ("en-US-AvaNeural", "Ava", "en", "Female"),
-    ("en-US-AndrewNeural", "Andrew", "en", "Male"),
-    ("en-US-EmmaNeural", "Emma", "en", "Female"),
-    ("en-US-BrianNeural", "Brian", "en", "Male"),
+pub const TINY_AVA_BASE: &str = "https://raw.githubusercontent.com/mallahyari/tiny-ava/main/demo/assets/";
+pub const TTS_MODEL_MB: u32 = 46;
+
+pub struct TtsVoice {
+    pub id: &'static str,
+    pub label: &'static str,
+    pub lang: &'static str,
+    pub gender: &'static str,
+    /// Speaker index inside the unified tiny-ava v2 model.
+    pub voice_index: i64,
+    /// Short description shown under the voice name in the picker.
+    pub style: &'static str,
+}
+
+/// tiny-ava v2 ships three voices in one 34.4 MB model. The first entry of each
+/// language is the default; the whole model downloads on first use (~46 MB).
+pub const TTS_VOICES: &[TtsVoice] = &[
+    TtsVoice { id: "fa-mana", label: "مانا", lang: "fa", gender: "Female", voice_index: 2, style: "studio" },
+    TtsVoice { id: "fa-parisa", label: "پریسا", lang: "fa", gender: "Female", voice_index: 0, style: "warm" },
+    TtsVoice { id: "en-maya", label: "Maya", lang: "en", gender: "Female", voice_index: 3, style: "english" },
 ];
 
 pub struct ModelFile {
@@ -68,33 +79,23 @@ pub fn model_for(lang: &str) -> Option<&'static ModelFile> {
     MODEL_FILES.iter().find(|f| f.lang == lang)
 }
 
-pub fn resolve_voice(voice: Option<&str>, lang: &str) -> String {
-    if let Some(name) = voice {
-        let name = name.trim();
-        if is_valid_voice(name) {
-            return name.to_string();
-        }
+pub fn voice_by_id(id: &str) -> Option<&'static TtsVoice> {
+    let id = id.trim();
+    if id.is_empty() || id.len() > 64 {
+        return None;
     }
-    match lang {
-        "en" => "en-US-AvaNeural".to_string(),
-        _ => "fa-IR-DilaraNeural".to_string(),
-    }
+    TTS_VOICES.iter().find(|voice| voice.id == id)
 }
 
-fn is_valid_voice(name: &str) -> bool {
-    if name.is_empty() || name.len() > 64 {
-        return false;
+pub fn resolve_voice(voice: Option<&str>, lang: &str) -> &'static TtsVoice {
+    if let Some(found) = voice.and_then(voice_by_id) {
+        return found;
     }
-    if !name.ends_with("Neural") {
-        return false;
-    }
-    if !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
-        return false;
-    }
-    name.split('-')
-        .next()
-        .map(|locale| locale.len() == 2 && locale.chars().all(|c| c.is_ascii_alphabetic()))
-        .unwrap_or(false)
+    let want = if normalize_lang(lang) == Some("en") { "en" } else { "fa" };
+    TTS_VOICES
+        .iter()
+        .find(|voice| voice.lang == want)
+        .unwrap_or(&TTS_VOICES[0])
 }
 
 /// A recognised word list joined the way it is written: a word with `join`
@@ -252,17 +253,320 @@ fn fnv1a64(bytes: &[u8]) -> u64 {
 }
 
 // ---------------------------------------------------------------------------
+// Speech text preparation and audio post-processing
+// ---------------------------------------------------------------------------
+
+fn strip_markdown(text: &str) -> String {
+    let mut body = String::with_capacity(text.len());
+    let mut in_fence = false;
+    for raw in text.lines() {
+        let line = raw.trim();
+        if line.starts_with("```") {
+            in_fence = !in_fence;
+            continue;
+        }
+        if in_fence {
+            continue;
+        }
+        let mut line = line.trim_start_matches('#').trim_start().to_string();
+        for marker in ["- ", "* ", "+ ", "> "] {
+            if let Some(rest) = line.strip_prefix(marker) {
+                line = rest.trim_start().to_string();
+                break;
+            }
+        }
+        body.push_str(&line);
+        body.push('\n');
+    }
+    let mut out = String::with_capacity(body.len());
+    let mut rest = body.as_str();
+    while !rest.is_empty() {
+        if rest.starts_with("![") || rest.starts_with('[') {
+            if let Some(close) = rest.find("](") {
+                if let Some(end) = rest[close + 2..].find(')') {
+                    let label_start = if rest.starts_with("![") { 2 } else { 1 };
+                    out.push_str(&rest[label_start..close]);
+                    rest = &rest[close + 2 + end + 1..];
+                    continue;
+                }
+            }
+        }
+        if rest.starts_with("http://") || rest.starts_with("https://") {
+            let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
+            rest = &rest[end..];
+            continue;
+        }
+        let ch = rest.chars().next().unwrap();
+        if matches!(ch, '*' | '_' | '`' | '~' | '|' | '#') {
+            out.push(' ');
+        } else {
+            out.push(ch);
+        }
+        rest = &rest[ch.len_utf8()..];
+    }
+    out
+}
+
+fn normalize_persian(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for ch in text.chars() {
+        let mapped = match ch {
+            'ي' | 'ئ' | 'ى' => 'ی',
+            'ك' => 'ک',
+            'ة' | 'ۀ' => 'ه',
+            'ـ' => continue,
+            '\u{200c}' | '\u{200f}' | '\u{200e}' | '\u{feff}' => ' ',
+            '٠'..='٩' => char::from_u32('0' as u32 + (ch as u32 - '٠' as u32)).unwrap_or(ch),
+            '۰'..='۹' => char::from_u32('0' as u32 + (ch as u32 - '۰' as u32)).unwrap_or(ch),
+            '\u{064B}'..='\u{0652}' => continue,
+            '٪' => ' ',
+            other => other,
+        };
+        out.push(mapped);
+    }
+    out.replace('%', " درصد ").replace('٪', " درصد ")
+}
+
+fn persian_number_words(n: u64) -> String {
+    if n == 0 {
+        return "صفر".into();
+    }
+    let ones = ["", "یک", "دو", "سه", "چهار", "پنج", "شش", "هفت", "هشت", "نه"];
+    let teens = ["ده", "یازده", "دوازده", "سیزده", "چهارده", "پانزده", "شانزده", "هفده", "هجده", "نوزده"];
+    let tens = ["", "", "بیست", "سی", "چهل", "پنجاه", "شصت", "هفتاد", "هشتاد", "نود"];
+    let hundreds = ["", "صد", "دویست", "سیصد", "چهارصد", "پانصد", "ششصد", "هفتصد", "هشتصد", "نهصد"];
+    let scales = ["", "هزار", "میلیون", "میلیارد"];
+    let mut parts: Vec<String> = Vec::new();
+    let mut rest = n;
+    let mut scale = 0usize;
+    while rest > 0 && scale < scales.len() {
+        let group = (rest % 1000) as usize;
+        rest /= 1000;
+        if group > 0 {
+            let mut pieces: Vec<&str> = Vec::new();
+            let h = group / 100;
+            let t = (group % 100) / 10;
+            let o = group % 10;
+            if h > 0 {
+                pieces.push(hundreds[h]);
+            }
+            if t == 1 {
+                pieces.push(teens[o]);
+            } else {
+                if t > 1 {
+                    pieces.push(tens[t]);
+                }
+                if o > 0 {
+                    pieces.push(ones[o]);
+                }
+            }
+            let mut text = pieces.join(" و ");
+            if scale > 0 {
+                text.push(' ');
+                text.push_str(scales[scale]);
+            }
+            parts.push(text);
+        }
+        scale += 1;
+    }
+    parts.reverse();
+    parts.join(" و ")
+}
+
+fn digit_word(ch: char) -> &'static str {
+    match ch {
+        '0' => "صفر",
+        '1' => "یک",
+        '2' => "دو",
+        '3' => "سه",
+        '4' => "چهار",
+        '5' => "پنج",
+        '6' => "شش",
+        '7' => "هفت",
+        '8' => "هشت",
+        '9' => "نه",
+        _ => "",
+    }
+}
+
+fn spoken_number_run(run: &str) -> String {
+    if run.contains(':') {
+        return run
+            .split(':')
+            .filter(|piece| !piece.is_empty())
+            .map(spoken_number_run)
+            .collect::<Vec<_>>()
+            .join(" و ");
+    }
+    if let Some((whole, fraction)) = run.split_once('.') {
+        let whole_words = whole.parse::<u64>().map(persian_number_words).unwrap_or_default();
+        let digits: Vec<&str> = fraction.chars().map(digit_word).filter(|w| !w.is_empty()).collect();
+        return format!("{whole_words} ممیز {}", digits.join(" "));
+    }
+    if run.contains(['/', '-']) {
+        return run
+            .split(['/', '-'])
+            .filter(|piece| !piece.is_empty())
+            .map(spoken_number_run)
+            .collect::<Vec<_>>()
+            .join(" ");
+    }
+    run.parse::<u64>()
+        .map(persian_number_words)
+        .unwrap_or_else(|_| run.to_string())
+}
+
+fn persianize_numbers(text: &str) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = String::with_capacity(text.len());
+    let mut i = 0usize;
+    while i < chars.len() {
+        if chars[i].is_ascii_digit() {
+            let start = i;
+            while i < chars.len() {
+                if chars[i].is_ascii_digit() {
+                    i += 1;
+                    continue;
+                }
+                if matches!(chars[i], '.' | ':' | '/' | '-')
+                    && i + 1 < chars.len()
+                    && chars[i + 1].is_ascii_digit()
+                {
+                    i += 1;
+                    continue;
+                }
+                break;
+            }
+            let run: String = chars[start..i].iter().collect();
+            out.push_str(&spoken_number_run(&run));
+        } else {
+            out.push(chars[i]);
+            i += 1;
+        }
+    }
+    out
+}
+
+/// Clean model output for speech: markdown gone, Persian letters and digits
+/// normalised, numbers spelled out (the G2P reads words, not digits).
+pub fn prepare_speech_text(text: &str, lang: &str) -> String {
+    let mut cleaned = strip_markdown(text);
+    if normalize_lang(lang) != Some("en") {
+        cleaned = normalize_persian(&cleaned);
+        cleaned = persianize_numbers(&cleaned);
+    }
+    cleaned
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Trim quiet edges, normalise the peak, fade in/out and convert to PCM16.
+fn post_process(samples: &[f32]) -> Vec<i16> {
+    if samples.is_empty() {
+        return Vec::new();
+    }
+    let peak = samples.iter().fold(0.0f32, |max, value| max.max(value.abs()));
+    let gain = if peak > 0.001 { (0.92 / peak).min(6.0) } else { 1.0 };
+    let threshold = 0.0035f32;
+    let first = samples.iter().position(|s| s.abs() > threshold).unwrap_or(0);
+    let last = samples.iter().rposition(|s| s.abs() > threshold).map(|i| i + 1).unwrap_or(samples.len());
+    let start = first.saturating_sub(220);
+    let end = (last + 1100).min(samples.len()).max(start + 1);
+    let slice = &samples[start..end.min(samples.len())];
+    let len = slice.len();
+    let fade = 160usize.min(len / 2);
+    let mut out = Vec::with_capacity(len);
+    for (index, &sample) in slice.iter().enumerate() {
+        let mut value = sample * gain;
+        if fade > 0 {
+            if index < fade {
+                value *= index as f32 / fade as f32;
+            } else if index + fade >= len {
+                value *= (len - 1 - index) as f32 / fade as f32;
+            }
+        }
+        out.push((value.clamp(-1.0, 1.0) * 32767.0) as i16);
+    }
+    out
+}
+
+fn pcm_bytes(samples: &[i16]) -> Vec<u8> {
+    let mut bytes = Vec::with_capacity(samples.len() * 2);
+    for sample in samples {
+        bytes.extend_from_slice(&sample.to_le_bytes());
+    }
+    bytes
+}
+
+fn encode_wav(samples: &[i16], sample_rate: u32) -> Vec<u8> {
+    let data = pcm_bytes(samples);
+    let mut bytes = Vec::with_capacity(44 + data.len());
+    bytes.extend_from_slice(b"RIFF");
+    bytes.extend_from_slice(&(36 + data.len() as u32).to_le_bytes());
+    bytes.extend_from_slice(b"WAVE");
+    bytes.extend_from_slice(b"fmt ");
+    bytes.extend_from_slice(&16u32.to_le_bytes());
+    bytes.extend_from_slice(&1u16.to_le_bytes());
+    bytes.extend_from_slice(&1u16.to_le_bytes());
+    bytes.extend_from_slice(&sample_rate.to_le_bytes());
+    bytes.extend_from_slice(&(sample_rate * 2).to_le_bytes());
+    bytes.extend_from_slice(&2u16.to_le_bytes());
+    bytes.extend_from_slice(&16u16.to_le_bytes());
+    bytes.extend_from_slice(b"data");
+    bytes.extend_from_slice(&(data.len() as u32).to_le_bytes());
+    bytes.extend_from_slice(&data);
+    bytes
+}
+
+fn wav_pcm_body(bytes: &[u8]) -> Option<(Vec<u8>, u32)> {
+    if bytes.len() < 44 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
+        return None;
+    }
+    let mut pos = 12usize;
+    let mut rate = 0u32;
+    let mut body: Option<&[u8]> = None;
+    while pos + 8 <= bytes.len() {
+        let id = &bytes[pos..pos + 4];
+        let size = u32::from_le_bytes([bytes[pos + 4], bytes[pos + 5], bytes[pos + 6], bytes[pos + 7]]) as usize;
+        let start = pos + 8;
+        let end = start.saturating_add(size).min(bytes.len());
+        if id == b"fmt " && end - start >= 8 {
+            rate = u32::from_le_bytes([bytes[start + 4], bytes[start + 5], bytes[start + 6], bytes[start + 7]]);
+        }
+        if id == b"data" {
+            body = Some(&bytes[start..end]);
+        }
+        pos = start.saturating_add(size).saturating_add(size & 1);
+    }
+    body.map(|data| (data.to_vec(), rate))
+}
+
+fn file_ready(path: &Path, min_bytes: u64) -> bool {
+    std::fs::metadata(path).map(|meta| meta.len() >= min_bytes).unwrap_or(false)
+}
+
+// ---------------------------------------------------------------------------
 // Engine
 // ---------------------------------------------------------------------------
 
 pub struct VoiceEngine {
     dir: PathBuf,
+    tts_dir: PathBuf,
     cache_dir: PathBuf,
     bus: Arc<EventBus>,
     http: reqwest::Client,
     lock: AsyncMutex<()>,
     models: AsyncMutex<HashMap<String, Arc<tinyasr::Models>>>,
+    tts: AsyncMutex<Option<Arc<Mutex<crate::tiny_ava::TinyAva>>>>,
+    tts_lock: AsyncMutex<()>,
     progress: Mutex<HashMap<String, Value>>,
+}
+
+pub struct Spoken {
+    pub bytes: Vec<u8>,
+    pub sample_rate: u32,
+    pub mime: &'static str,
 }
 
 impl VoiceEngine {
@@ -270,11 +574,14 @@ impl VoiceEngine {
         let data = root.join("data");
         Self {
             dir: data.join("models").join("tinyasr"),
+            tts_dir: data.join("models").join("tiny-ava"),
             cache_dir: data.join("cache").join("tts"),
             bus,
             http,
             lock: AsyncMutex::new(()),
             models: AsyncMutex::new(HashMap::new()),
+            tts: AsyncMutex::new(None),
+            tts_lock: AsyncMutex::new(()),
             progress: Mutex::new(HashMap::new()),
         }
     }
@@ -445,9 +752,20 @@ impl VoiceEngine {
             })
             .collect();
         let any_ready = vad_ready && languages.iter().any(|l| l["ready"] == true);
+        let tts_loaded = self.tts.lock().await.is_some();
+        let tts_downloaded = crate::tiny_ava::MODEL_FILES.iter().all(|(local, _, _, mb)| {
+            file_ready(&self.tts_dir.join(local), (*mb as u64) * 512 * 1024)
+        });
         let voices: Vec<Value> = TTS_VOICES
             .iter()
-            .map(|(id, label, lang, gender)| json!({ "id": id, "name": id, "label": label, "lang": lang, "gender": gender }))
+            .map(|voice| {
+                json!({
+                    "id": voice.id, "name": voice.id, "label": voice.label, "lang": voice.lang,
+                    "gender": voice.gender, "quality": if voice.style == "studio" { "high" } else { "medium" },
+                    "style": voice.style, "size_mb": TTS_MODEL_MB,
+                    "local": true, "downloaded": tts_downloaded, "loaded": tts_loaded,
+                })
+            })
             .collect();
         json!({
             "enabled": true,
@@ -466,8 +784,126 @@ impl VoiceEngine {
                 "engine": "tinyasr", "local": true, "streaming": true, "ready": any_ready,
                 "vad_ready": vad_ready, "languages": ["fa", "en"], "version": tinyasr::version(),
             },
-            "tts": { "engine": "msedge-tts", "ready": true, "local": false, "voices": voices },
+            "tts": {
+                "engine": "tiny-ava", "local": true, "ready": true, "version": "2",
+                "model_mb": TTS_MODEL_MB, "downloaded": tts_downloaded, "loaded": tts_loaded,
+                "model_dir": self.tts_dir.to_string_lossy(), "voices": voices,
+            },
         })
+    }
+
+    async fn download_file(&self, url: &str, target: &Path, size_mb: u32, meta: &Value) -> Result<(), String> {
+        if let Some(parent) = target.parent() {
+            let _ = tokio::fs::create_dir_all(parent).await;
+        }
+        let file_name = target.file_name().and_then(|n| n.to_str()).unwrap_or("model").to_string();
+        println!("[voice] downloading {url}");
+        let mut progress = meta.clone();
+        if let Value::Object(map) = &mut progress {
+            map.insert("phase".into(), json!("downloading"));
+            map.insert("file".into(), json!(file_name));
+            map.insert("received".into(), json!(0u64));
+            map.insert("total".into(), json!((size_mb as u64) * 1024 * 1024));
+            map.insert("percent".into(), json!(0.0));
+        }
+        self.emit_progress(progress);
+        let response = self
+            .http
+            .get(url)
+            .send()
+            .await
+            .map_err(|error| format!("could not download {file_name}: {error}"))?;
+        if !response.status().is_success() {
+            return Err(format!("downloading {file_name} failed: HTTP {}", response.status()));
+        }
+        let total = response
+            .content_length()
+            .unwrap_or((size_mb as u64) * 1024 * 1024)
+            .max(1);
+        let tmp = PathBuf::from(format!("{}.part", target.display()));
+        {
+            let mut out = tokio::fs::File::create(&tmp)
+                .await
+                .map_err(|error| format!("cannot write {}: {error}", tmp.display()))?;
+            let mut stream = response.bytes_stream();
+            let mut received: u64 = 0;
+            let mut last_emit = Instant::now();
+            while let Some(chunk) = stream.next().await {
+                let chunk = chunk.map_err(|error| format!("download of {file_name} was interrupted: {error}"))?;
+                out.write_all(&chunk)
+                    .await
+                    .map_err(|error| format!("cannot write {}: {error}", tmp.display()))?;
+                received += chunk.len() as u64;
+                if last_emit.elapsed() >= Duration::from_millis(300) {
+                    last_emit = Instant::now();
+                    let mut progress = meta.clone();
+                    if let Value::Object(map) = &mut progress {
+                        map.insert("phase".into(), json!("downloading"));
+                        map.insert("file".into(), json!(file_name));
+                        map.insert("received".into(), json!(received));
+                        map.insert("total".into(), json!(total));
+                        map.insert("percent".into(), json!((received as f64 / total as f64 * 100.0).min(99.9)));
+                    }
+                    self.emit_progress(progress);
+                }
+            }
+            let _ = out.flush().await;
+        }
+        tokio::fs::rename(&tmp, target)
+            .await
+            .map_err(|error| format!("cannot move {file_name} into place: {error}"))?;
+        println!("[voice] model file ready: {}", target.display());
+        Ok(())
+    }
+
+    /// Download the tiny-ava model files (once) and load the ONNX sessions.
+    pub async fn ensure_tts(&self) -> Result<Arc<Mutex<crate::tiny_ava::TinyAva>>, String> {
+        if let Some(existing) = self.tts.lock().await.clone() {
+            return Ok(existing);
+        }
+        let _guard = self.tts_lock.lock().await;
+        if let Some(existing) = self.tts.lock().await.clone() {
+            return Ok(existing);
+        }
+        let _ = tokio::fs::create_dir_all(&self.tts_dir).await;
+        let meta = json!({ "key": "tts:tiny-ava", "kind": "tts", "voice": "tiny-ava", "lang": "fa" });
+        for (local, remote, _name, size_mb) in crate::tiny_ava::MODEL_FILES {
+            let target = self.tts_dir.join(local);
+            if file_ready(&target, (*size_mb as u64) * 512 * 1024) {
+                continue;
+            }
+            let url = format!("{TINY_AVA_BASE}{remote}");
+            self.download_file(&url, &target, *size_mb, &meta).await?;
+        }
+        let dir = self.tts_dir.clone();
+        let loaded = tokio::task::spawn_blocking(move || crate::tiny_ava::TinyAva::load(&dir))
+            .await
+            .map_err(|error| format!("voice load task failed: {error}"))?;
+        let engine = match loaded {
+            Ok(engine) => engine,
+            Err(error) => {
+                let _ = tokio::fs::remove_file(self.tts_dir.join("tiny-ava-v2.onnx")).await;
+                return Err(error);
+            }
+        };
+        let entry = Arc::new(Mutex::new(engine));
+        *self.tts.lock().await = Some(entry.clone());
+        println!("[voice] tiny-ava v2 voice model ready ({})", self.tts_dir.display());
+        self.emit_progress(json!({
+            "phase": "ready", "key": "tts:tiny-ava", "kind": "tts", "voice": "tiny-ava", "lang": "fa",
+        }));
+        Ok(entry)
+    }
+
+    /// Download and load the voice model ahead of time (called when the user picks a voice).
+    pub async fn prepare_voice(&self, voice: Option<&str>, lang: Option<&str>) -> Result<Value, String> {
+        let code = normalize_lang(lang.unwrap_or("")).unwrap_or("fa");
+        let voice = resolve_voice(voice, code);
+        self.ensure_tts().await?;
+        Ok(json!({
+            "voice": voice.id, "label": voice.label, "lang": voice.lang,
+            "ready": true, "local": true, "engine": "tiny-ava",
+        }))
     }
 
     pub async fn speak(
@@ -477,7 +913,7 @@ impl VoiceEngine {
         lang: Option<&str>,
         rate: Option<i32>,
         format: Option<&str>,
-    ) -> Result<Vec<u8>, String> {
+    ) -> Result<Spoken, String> {
         let text = text.trim();
         if text.is_empty() {
             return Err("text is required".into());
@@ -486,44 +922,49 @@ impl VoiceEngine {
             return Err("text is too long for one speech request (max 4000 characters)".into());
         }
         let code = normalize_lang(lang.unwrap_or("")).unwrap_or("fa");
-        let voice_name = resolve_voice(voice, code);
-        let rate = rate.unwrap_or(0).clamp(-50, 100);
-        let (audio_format, extension) = match format.unwrap_or("mp3").trim().to_lowercase().as_str() {
-            "wav" | "pcm" => ("riff-24khz-16bit-mono-pcm", "wav"),
-            _ => ("audio-24khz-48kbitrate-mono-mp3", "mp3"),
-        };
-        let key = format!("{voice_name}|{rate}|{audio_format}|{text}");
-        let path = self.cache_dir.join(format!("{:016x}.{extension}", fnv1a64(key.as_bytes())));
-        if let Ok(bytes) = tokio::fs::read(&path).await {
-            if bytes.len() > 512 {
-                return Ok(bytes);
+        let voice = resolve_voice(voice, code);
+        let speed_percent = rate.unwrap_or(100).clamp(50, 200);
+        let speed = speed_percent as f32 / 100.0;
+        let pcm_out = format.map(|value| value.eq_ignore_ascii_case("pcm")).unwrap_or(false);
+        let spoken_text = prepare_speech_text(text, voice.lang);
+        if spoken_text.is_empty() {
+            return Err("there is nothing to speak in that text".into());
+        }
+        let key = format!("{}|{}|{}", voice.id, speed_percent, spoken_text);
+        let cache_path = self
+            .cache_dir
+            .join(format!("{:016x}.wav", fnv1a64(key.as_bytes())));
+        if let Ok(bytes) = tokio::fs::read(&cache_path).await {
+            if let Some((body, sample_rate)) = wav_pcm_body(&bytes) {
+                return Ok(if pcm_out {
+                    Spoken { bytes: body, sample_rate, mime: "application/octet-stream" }
+                } else {
+                    Spoken { bytes, sample_rate, mime: "audio/wav" }
+                });
             }
         }
-        let text_owned = text.to_string();
-        let voice_owned = voice_name.clone();
-        let audio_format_owned = audio_format.to_string();
-        let bytes = tokio::task::spawn_blocking(move || -> Result<Vec<u8>, String> {
-            let mut client = msedge_tts::tts::client::connect().map_err(|error| format!("edge tts connect failed: {error}"))?;
-            let config = msedge_tts::tts::SpeechConfig {
-                voice_name: voice_owned,
-                audio_format: audio_format_owned,
-                pitch: 0,
-                rate,
-                volume: 0,
-            };
-            let audio = client
-                .synthesize(&text_owned, &config)
-                .map_err(|error| format!("edge tts synthesis failed: {error}"))?;
-            if audio.audio_bytes.is_empty() {
-                return Err("edge tts returned no audio".into());
-            }
-            Ok(audio.audio_bytes)
+        let engine = self.ensure_tts().await?;
+        let spoken_owned = spoken_text.clone();
+        let voice_index = voice.voice_index;
+        let samples = tokio::task::spawn_blocking(move || -> Result<Vec<f32>, String> {
+            let mut guard = engine.lock().map_err(|_| "the voice engine lock was poisoned".to_string())?;
+            guard.synthesize(&spoken_owned, voice_index, speed)
         })
         .await
         .map_err(|error| format!("tts task failed: {error}"))??;
+        let sample_rate = crate::tiny_ava::SAMPLE_RATE;
+        let pcm = post_process(&samples);
+        if pcm.is_empty() {
+            return Err("tiny-ava returned no audio".into());
+        }
+        let wav_bytes = encode_wav(&pcm, sample_rate);
         let _ = tokio::fs::create_dir_all(&self.cache_dir).await;
-        let _ = tokio::fs::write(&path, &bytes).await;
-        Ok(bytes)
+        let _ = tokio::fs::write(&cache_path, &wav_bytes).await;
+        if pcm_out {
+            Ok(Spoken { bytes: pcm_bytes(&pcm), sample_rate, mime: "application/octet-stream" })
+        } else {
+            Ok(Spoken { bytes: wav_bytes, sample_rate, mime: "audio/wav" })
+        }
     }
 }
 
@@ -844,13 +1285,75 @@ mod tests {
 
     #[test]
     fn voices_default_per_language_and_reject_junk() {
-        assert_eq!(resolve_voice(None, "fa"), "fa-IR-DilaraNeural");
-        assert_eq!(resolve_voice(None, "en"), "en-US-AvaNeural");
-        assert_eq!(resolve_voice(Some("fa-IR-FaridNeural"), "fa"), "fa-IR-FaridNeural");
-        assert_eq!(resolve_voice(Some("en-US-EmmaNeural"), "fa"), "en-US-EmmaNeural");
-        assert_eq!(resolve_voice(Some("not a voice!"), "fa"), "fa-IR-DilaraNeural");
-        assert_eq!(resolve_voice(Some(""), "en"), "en-US-AvaNeural");
-        assert_eq!(resolve_voice(Some("../../etc/passwd"), "fa"), "fa-IR-DilaraNeural");
+        assert_eq!(resolve_voice(None, "fa").id, "fa-mana");
+        assert_eq!(resolve_voice(None, "en").id, "en-maya");
+        assert_eq!(resolve_voice(Some("fa-parisa"), "fa").id, "fa-parisa");
+        assert_eq!(resolve_voice(Some("en-maya"), "fa").id, "en-maya");
+        assert_eq!(resolve_voice(Some("not a voice!"), "fa").id, "fa-mana");
+        assert_eq!(resolve_voice(Some(""), "en").id, "en-maya");
+        assert_eq!(resolve_voice(Some("../../etc/passwd"), "fa").id, "fa-mana");
+        assert_eq!(resolve_voice(None, "fa").voice_index, 2);
+        assert_eq!(resolve_voice(None, "en").voice_index, 3);
+        assert_eq!(resolve_voice(Some("fa-parisa"), "fa").voice_index, 0);
+    }
+
+    #[test]
+    fn speech_text_strips_markdown_and_normalises_persian() {
+        let text = "## سلام\n- **دنیا** [لینک](https://example.com/a) `کد` ۱۲۳\n```rust\nfn main() {}\n```";
+        let spoken = prepare_speech_text(text, "fa");
+        assert!(!spoken.contains('*'));
+        assert!(!spoken.contains('#'));
+        assert!(!spoken.contains("https://"));
+        assert!(!spoken.contains("fn main"));
+        assert!(spoken.contains("لینک"));
+        assert!(spoken.contains("صد و بیست و سه"), "got: {spoken}");
+        assert!(!spoken.chars().any(|c| ('۰'..='۹').contains(&c)));
+
+        let mixed = prepare_speech_text("كتاب من ٣ تا است", "fa");
+        assert_eq!(mixed, "کتاب من سه تا است");
+    }
+
+    #[test]
+    fn persian_numbers_spell_out_common_forms() {
+        assert_eq!(persian_number_words(0), "صفر");
+        assert_eq!(persian_number_words(7), "هفت");
+        assert_eq!(persian_number_words(19), "نوزده");
+        assert_eq!(persian_number_words(42), "چهل و دو");
+        assert_eq!(persian_number_words(123), "صد و بیست و سه");
+        assert_eq!(persian_number_words(1403), "یک هزار و چهارصد و سه");
+        assert_eq!(persian_number_words(3_400_000), "سه میلیون و چهارصد هزار");
+        assert_eq!(spoken_number_run("12:30"), "دوازده و سی");
+        assert_eq!(spoken_number_run("3.5"), "سه ممیز پنج");
+    }
+
+    #[test]
+    fn english_text_keeps_digits_and_drops_syntax() {
+        let spoken = prepare_speech_text("**Hello** `world` 42", "en");
+        assert_eq!(spoken, "Hello world 42");
+    }
+
+    #[test]
+    fn post_processing_normalises_peak_and_pads_fades() {
+        let samples: Vec<f32> = (0..2205).map(|i| (i as f32 / 2205.0 * std::f32::consts::TAU).sin() * 0.2).collect();
+        let pcm = post_process(&samples);
+        assert!(!pcm.is_empty());
+        let peak = pcm.iter().map(|s| (*s as i32).abs()).max().unwrap_or(0);
+        assert!(peak > 25_000 && peak <= 30_200, "peak {peak}");
+        assert!(pcm[0].abs() < 200 && pcm[pcm.len() - 1].abs() < 200);
+        assert!(post_process(&[]).is_empty());
+    }
+
+    #[test]
+    fn wav_encoder_round_trips_through_the_parser() {
+        let pcm = vec![0i16, 8000, -8000, 16000];
+        let wav = encode_wav(&pcm, 22_050);
+        let (samples, rate) = parse_wav(&wav).expect("encoded wav parses");
+        assert_eq!(rate, 22_050);
+        assert_eq!(samples.len(), pcm.len());
+        assert!((samples[1] - 8000.0 / 32768.0).abs() < 0.001);
+        let (body, body_rate) = wav_pcm_body(&wav).expect("body");
+        assert_eq!(body_rate, 22_050);
+        assert_eq!(body.len(), pcm.len() * 2);
     }
 
     fn wav(samples: &[i16], rate: u32, channels: u16) -> Vec<u8> {

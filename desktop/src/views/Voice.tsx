@@ -1,15 +1,44 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Orb } from "../components/Orb";
-import { Badge, Card, Icon, Spinner } from "../components/ui";
+import { Icon, Spinner } from "../components/ui";
 import { actions, useStore } from "../lib/store";
 import { defaultVoiceFor, useVoiceChat, voiceChat } from "../lib/voice";
 import { makeT } from "../lib/i18n";
+
+const WAVE_BARS = 44;
 
 function orbStateFor(phase: string, thinking: boolean): string {
   if (phase === "connecting" || phase === "thinking" || thinking) return "thinking";
   if (phase === "speaking") return "speaking";
   if (phase === "hearing" || phase === "listening") return "listening";
   return "idle";
+}
+
+function sampleFor(voice: { lang: string; label?: string }): string {
+  if (voice.lang === "en") return "Hi, I'm A.R.C. How can I help you today?";
+  const name = voice.label || "آوا";
+  return `سلام، من ${name} هستم. چطور می‌توانم کمکتان کنم؟`;
+}
+
+function Waveform({ level, active, phase }: { level: number; active: boolean; phase: string }) {
+  const weights = useMemo(
+    () =>
+      Array.from({ length: WAVE_BARS }, (_, index) => {
+        const center = 1 - Math.abs((index / (WAVE_BARS - 1)) * 2 - 1);
+        return 0.3 + center * 0.7;
+      }),
+    [],
+  );
+  return (
+    <div className="voice-wave" data-active={active ? "1" : "0"} data-phase={phase} aria-hidden="true">
+      {weights.map((weight, index) => {
+        const wobble = 0.62 + 0.38 * Math.sin(index * 1.73 + level * 22);
+        const energy = Math.min(1, Math.pow(Math.max(0, level), 0.6) * 1.35);
+        const scale = active ? 0.16 + energy * weight * wobble : 0.08 + 0.05 * Math.sin(index * 0.9);
+        return <i key={index} style={{ transform: `scaleY(${Math.max(0.06, Math.min(1, scale)).toFixed(3)})` }} />;
+      })}
+    </div>
+  );
 }
 
 export function VoiceRoom({ onClose }: { onClose?: () => void }) {
@@ -21,22 +50,40 @@ export function VoiceRoom({ onClose }: { onClose?: () => void }) {
     state.lang === "fa" ? "A.R.C آنلاین است و صدای شما را می‌شنود." : "A.R.C is online and listening.",
   );
   const [requesting, setRequesting] = useState(false);
+  const chatRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     void actions.loadVoice();
-    const timer = window.setInterval(() => void actions.loadVoice(), 8000);
+    const timer = window.setInterval(() => void actions.loadVoice(), 2500);
     return () => window.clearInterval(timer);
   }, []);
 
+  useEffect(() => {
+    chatRef.current?.scrollTo({ top: chatRef.current.scrollHeight, behavior: "smooth" });
+  }, [state.messages.length]);
+
   const languages: any[] = useMemo(() => status.languages ?? [], [status.languages]);
-  const voices: any[] = useMemo(() => {
-    const all: any[] = status.tts?.voices ?? [];
-    const lang = voice.lang;
-    const matching = all.filter((item) => item.lang === lang);
-    return matching.length > 0 ? matching : all;
-  }, [status.tts, voice.lang]);
-  const activeVoice = voice.voice || state.voiceName || defaultVoiceFor(state.lang);
-  const model = languages.find((item) => item.code === voice.lang);
+  const allVoices: any[] = useMemo(() => status.tts?.voices ?? [], [status.tts]);
+  const lang = voice.lang;
+  const voices = useMemo(() => allVoices.filter((item) => item.lang === lang), [allVoices, lang]);
+  const activeVoice =
+    voices.some((item) => item.id === voice.voice)
+      ? voice.voice
+      : state.voiceName && voices.some((item) => item.id === state.voiceName)
+        ? state.voiceName
+        : defaultVoiceFor(lang);
+  const activeTts: any[] = status.downloading ?? [];
+  const speaking = voice.speaking || voice.phase === "speaking";
+  const phase = voice.active ? voice.phase : speaking ? "speaking" : "idle";
+  const waveLevel = speaking ? Math.max(voice.outLevel, 0.04) : voice.level;
+  const phaseLabel = voice.active
+    ? t(`voice.phase.${voice.phase}`)
+    : speaking
+      ? t("voice.phase.speaking")
+      : t("state.idle");
+  const partial = voice.partial || (speaking ? "" : voice.lastHeard);
+  const download = voice.downloading;
+  const ttsBusy = activeTts.find((item) => item.kind === "tts");
 
   const start = async (handsFree: boolean) => {
     setRequesting(true);
@@ -55,195 +102,308 @@ export function VoiceRoom({ onClose }: { onClose?: () => void }) {
   const switchLanguage = (code: "fa" | "en") => {
     actions.setLang(code);
     actions.setVoiceName(defaultVoiceFor(code));
+    setTestText(code === "fa" ? "A.R.C آنلاین است و صدای شما را می‌شنود." : "A.R.C is online and listening.");
   };
 
-  const phaseLabel = voice.active
-    ? t(`voice.phase.${voice.phase}`)
-    : voice.speaking
-      ? t("voice.phase.speaking")
-      : t("state.idle");
+  const selectVoice = (item: any) => {
+    if (item.lang !== voice.lang) actions.setLang(item.lang);
+    actions.setVoiceName(item.id);
+  };
 
-  const messages = state.messages.filter((message) => message.role === "user" || message.role === "assistant").slice(-8);
+  const previewVoice = (item: any) => {
+    selectVoice(item);
+    voiceChat.setConfig({ lang: item.lang, voice: item.id, rate: voice.rate });
+    voiceChat.speak(sampleFor(item));
+  };
+
+  const messages = state.messages.filter((message) => message.role === "user" || message.role === "assistant").slice(-14);
 
   return (
     <div className="drawer-backdrop" onClick={onClose}>
       <aside className="drawer voice-drawer" onClick={(event) => event.stopPropagation()} role="dialog" aria-label={t("voice.title")}>
-        <div className="drawer-head">
-          <span>{t("voice.title")}</span>
+        <div className="drawer-head voice-drawer-head">
+          <div className="voice-drawer-title">
+            <span className="voice-drawer-glyph" aria-hidden="true">
+              <Icon name="voice" size={16} />
+            </span>
+            <div>
+              <span className="voice-drawer-name">{t("voice.title")}</span>
+              <span className="voice-drawer-sub">{t("voice.subtitle")}</span>
+            </div>
+          </div>
           <button className="drawer-new" onClick={onClose} aria-label={t("action.close")}>
             ✕
           </button>
         </div>
         <div className="drawer-body voice-room">
           <div className="voice-grid">
-        <Card
-          title={t("voice.title")}
-          sub={
-            voice.active
-              ? voice.handsFree
-                ? t("voice.modeHandsFree")
-                : t("voice.modePushToTalk")
-              : t("voice.subtitle")
-          }
-        >
-          <div className="orb-stage voice-stage" style={{ minHeight: 320 }}>
-            <div className="voice-aura" data-phase={voice.active ? voice.phase : "idle"} aria-hidden="true" />
-            <Orb state={orbStateFor(voice.phase, state.isThinking)} size={230} />
-            <div className="orb-state">{phaseLabel}</div>
-            {voice.active && (
-              <div className="voice-meter" aria-hidden="true">
-                {[0, 1, 2, 3, 4, 5, 6, 7].map((index) => (
-                  <i
-                    key={index}
-                    style={{
-                      transform: `scaleY(${0.18 + Math.min(1, voice.level * (1 + index * 0.18))})`,
-                      opacity: voice.phase === "speaking" ? 0.45 : 1,
-                    }}
-                  />
-                ))}
+            <section className="voice-hero" data-phase={phase}>
+              <div className="voice-hero-bg" aria-hidden="true">
+                <span className="voice-blob a" />
+                <span className="voice-blob b" />
+                <span className="voice-blob c" />
+                <span className="voice-grid-lines" />
               </div>
-            )}
-            <div className={`voice-transcript ${voice.partial ? "live" : ""}`}>
-              {voice.partial || voice.lastHeard || t("voice.transcriptHint")}
-            </div>
-            {voice.downloading && (
-              <div className="voice-download">
-                <span>{t("voice.downloadingModel").replace("{file}", voice.downloading.file || "model")}</span>
-                <div className="voice-download-bar">
-                  <i style={{ width: `${Math.max(2, Math.min(100, voice.downloading.percent || 0))}%` }} />
+              <header className="voice-hero-head">
+                <span className="voice-pill" data-phase={phase}>
+                  <i className="voice-pill-dot" aria-hidden="true" />
+                  {phaseLabel}
+                </span>
+                <div className="voice-engine-chips">
+                  <span className="voice-chip">
+                    <Icon name="activity" size={12} />
+                    TinyASR · {t("voice.local")}
+                  </span>
+                  <span className="voice-chip">
+                    <Icon name="sparkles" size={12} />
+                    tiny-ava v2 · {t("voice.local")}
+                  </span>
                 </div>
-                <span className="voice-download-pct">{Math.round(voice.downloading.percent || 0)}%</span>
-              </div>
-            )}
-            {voice.error && <div className="voice-error">{voice.error}</div>}
-          </div>
+              </header>
 
-          <div className="voice-actions">
-            <button className={`btn primary voice-toggle ${voice.active ? "live" : ""}`} onClick={toggle} disabled={requesting}>
-              {requesting ? <Spinner /> : <Icon name="voice" size={16} />}
-              {voice.active ? t("voice.end") : t("voice.start")}
-            </button>
-            {voice.active && (
-              <button className="btn" onClick={() => actions.finishVoice()} title={t("voice.finishHint")}>
-                <Icon name="send" size={15} />
-                {t("voice.finish")}
-              </button>
-            )}
-            {voice.speaking && (
-              <button className="btn danger" onClick={() => actions.stopSpeaking()}>
-                <Icon name="stop" size={14} />
-                {t("voice.stopSpeaking")}
-              </button>
-            )}
-          </div>
-          <p className="hint voice-hint">{t("voice.tips")}</p>
-        </Card>
-
-        <div className="grid" style={{ gridTemplateRows: "auto auto 1fr" }}>
-          <Card title={t("voice.settings")} sub={t("voice.settingsSub")}>
-            <div className="voice-options">
-              <div className="voice-option-row">
-                <span className="voice-option-label">{t("voice.language")}</span>
-                <div className="voice-chips">
-                  <button className={`chip-btn ${voice.lang === "fa" ? "on" : ""}`} onClick={() => switchLanguage("fa")}>
-                    فارسی
-                    {languages.find((item) => item.code === "fa")?.ready ? "" : " ↓"}
-                  </button>
-                  <button className={`chip-btn ${voice.lang === "en" ? "on" : ""}`} onClick={() => switchLanguage("en")}>
-                    English
-                    {languages.find((item) => item.code === "en")?.ready ? "" : " ↓"}
-                  </button>
+              <div className="voice-orb-wrap">
+                <div className="voice-orb-rings" aria-hidden="true">
+                  <i />
+                  <i />
+                  <i />
                 </div>
+                <div className="voice-orb-glow" aria-hidden="true" />
+                <Orb state={orbStateFor(voice.phase, state.isThinking)} size={238} />
               </div>
-              <div className="voice-option-row">
-                <span className="voice-option-label">{t("voice.voice")}</span>
-                <div className="voice-chips">
-                  {voices.map((item) => (
-                    <button
-                      key={item.id}
-                      className={`chip-btn ${activeVoice === item.id ? "on" : ""}`}
-                      onClick={() => actions.setVoiceName(item.id)}
-                    >
-                      {item.label || item.name}
-                      {item.gender === "Female" ? " ♀" : item.gender === "Male" ? " ♂" : ""}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-            <div className="voice-model-line">
-              <Badge tone={model?.ready ? "ok" : model?.loaded ? "violet" : "dim"}>
-                {model?.ready ? t("voice.modelReady") : t("voice.modelOnDemand")}
-              </Badge>
-              <span className="voice-model-name">
-                {t("voice.engineLine")
-                  .replace("{engine}", String(status.stt?.engine || "tinyasr"))
-                  .replace("{version}", String(status.version || status.stt?.version || "—"))}
-              </span>
-            </div>
-          </Card>
 
-          <Card title={t("voice.capabilities")} sub={t("voice.capabilitiesSub")}>
-            <div className="kv">
-              <dt>{t("voice.stt")}</dt>
-              <dd>
-                {status.stt?.local ? (
-                  <Badge tone="ok">{t("voice.onDevice")}</Badge>
+              <Waveform level={waveLevel} active={voice.active || speaking} phase={phase} />
+
+              <div className={`voice-live-text ${voice.partial ? "live" : ""} ${phase === "thinking" ? "thinking" : ""}`} dir="auto">
+                {phase === "thinking" && !partial ? (
+                  <span className="voice-typing" aria-label={t("voice.phase.thinking")}>
+                    <i />
+                    <i />
+                    <i />
+                  </span>
                 ) : (
-                  <Badge tone="dim">{t("voice.notReady")}</Badge>
+                  partial || (voice.active ? t("voice.transcriptHint") : t("voice.heroHint"))
                 )}
-              </dd>
-              <dt>{t("voice.tts")}</dt>
-              <dd>
-                {status.tts?.engine ? (
-                  <Badge tone="ok">{String(status.tts.engine)}</Badge>
-                ) : (
-                  <Badge tone="dim">{t("voice.notReady")}</Badge>
-                )}
-              </dd>
-              <dt>{t("voice.bargeIn")}</dt>
-              <dd>{status.barge_in ? <Badge tone="ok">{t("voice.on")}</Badge> : <Badge tone="dim">{t("voice.off")}</Badge>}</dd>
-              <dt>{t("voice.endOfTurn")}</dt>
-              <dd>
-                <Badge tone="violet">{t("voice.endOfTurnValue")}</Badge>
-              </dd>
-            </div>
-            <div className="row" style={{ marginTop: 12 }}>
-              <input
-                className="input"
-                style={{ flex: 1 }}
-                value={testText}
-                onChange={(event) => setTestText(event.target.value)}
-              />
-              <button
-                className="btn"
-                onClick={() => {
-                  voiceChat.setConfig({ lang: voice.lang, voice: activeVoice });
-                  actions.voiceSpeak(testText);
-                }}
-                disabled={!testText.trim()}
-              >
-                {t("voice.speakTest")}
-              </button>
-            </div>
-            {voice.ttsFailed && <div className="voice-error">{t("voice.ttsFailed")}</div>}
-          </Card>
+              </div>
 
-          <Card title={t("voice.conversation")} flush>
-            {messages.length === 0 ? (
-              <div className="empty">{t("voice.conversationEmpty")}</div>
-            ) : (
-              <div className="voice-log">
-                {messages.map((message) => (
-                  <div key={message.id} className={`voice-log-row ${message.role === "user" ? "you" : "arc"}`}>
-                    <span className="voice-log-who">{message.role === "user" ? t("app.you") : "A.R.C"}</span>
-                    <span className="voice-log-text">{message.content}</span>
+              {download && (
+                <div className="voice-download">
+                  <span className="voice-download-label">{t("voice.downloadingModel").replace("{file}", download.file || "model")}</span>
+                  <div className="voice-download-bar">
+                    <i style={{ width: `${Math.max(2, Math.min(100, download.percent || 0))}%` }} />
                   </div>
-                ))}
+                  <span className="voice-download-pct">{Math.round(download.percent || 0)}%</span>
+                </div>
+              )}
+              {ttsBusy && (
+                <div className="voice-download">
+                  <span className="voice-download-label">{t("voice.downloadingVoice")}</span>
+                  <div className="voice-download-bar">
+                    <i style={{ width: `${Math.max(2, Math.min(100, Number(ttsBusy.percent) || 0))}%` }} />
+                  </div>
+                  <span className="voice-download-pct">{Math.round(Number(ttsBusy.percent) || 0)}%</span>
+                </div>
+              )}
+              {voice.error && <div className="voice-error">{voice.error}</div>}
+
+              <div className="voice-actions">
+                <button className={`voice-main-btn ${voice.active ? "live" : ""}`} onClick={toggle} disabled={requesting}>
+                  {requesting ? <Spinner /> : <Icon name={voice.active ? "stop" : "mic"} size={18} />}
+                  <span>{voice.active ? t("voice.end") : t("voice.start")}</span>
+                </button>
+                {voice.active && (
+                  <button className="voice-ghost-btn" onClick={() => actions.finishVoice()} title={t("voice.finishHint")}>
+                    <Icon name="send" size={15} />
+                    {t("voice.finish")}
+                  </button>
+                )}
+                {speaking && (
+                  <button className="voice-ghost-btn danger" onClick={() => actions.stopSpeaking()}>
+                    <Icon name="stop" size={14} />
+                    {t("voice.stopSpeaking")}
+                  </button>
+                )}
               </div>
-            )}
-          </Card>
-        </div>
+              <p className="voice-tip">{t("voice.tips")}</p>
+            </section>
+
+            <div className="voice-side">
+              <section className="voice-panel">
+                <header className="voice-panel-head">
+                  <div>
+                    <h3>{t("voice.settings")}</h3>
+                    <p>{t("voice.settingsSub")}</p>
+                  </div>
+                  <div className="voice-lang-switch" role="tablist" aria-label={t("voice.language")}>
+                    <button className={lang === "fa" ? "on" : ""} onClick={() => switchLanguage("fa")} role="tab" aria-selected={lang === "fa"}>
+                      فارسی
+                      {languages.find((item) => item.code === "fa")?.ready ? "" : " ↓"}
+                    </button>
+                    <button className={lang === "en" ? "on" : ""} onClick={() => switchLanguage("en")} role="tab" aria-selected={lang === "en"}>
+                      English
+                      {languages.find((item) => item.code === "en")?.ready ? "" : " ↓"}
+                    </button>
+                  </div>
+                </header>
+
+                <div className="voice-cards">
+                  {voices.map((item) => {
+                    const selected = activeVoice === item.id;
+                    const progress = activeTts.find((entry) => entry.kind === "tts");
+                    const downloaded = Boolean(item.downloaded) || Boolean(item.loaded);
+                    return (
+                      <div
+                        key={item.id}
+                        className={`voice-card ${selected ? "on" : ""} ${downloaded ? "ready" : ""}`}
+                        onClick={() => selectVoice(item)}
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter" || event.key === " ") {
+                            event.preventDefault();
+                            selectVoice(item);
+                          }
+                        }}
+                        role="button"
+                        tabIndex={0}
+                        aria-pressed={selected}
+                      >
+                        <span className={`voice-avatar ${item.gender === "Female" ? "f" : "m"}`} aria-hidden="true">
+                          {item.gender === "Female" ? "♀" : "♂"}
+                        </span>
+                        <span className="voice-card-main">
+                          <span className="voice-card-name">
+                            {item.label || item.name}
+                            {item.quality === "high" && <em>HQ</em>}
+                          </span>
+                          <span className="voice-card-meta">
+                            {progress
+                              ? `${t("voice.downloadingVoice")} ${Math.round(Number(progress.percent) || 0)}%`
+                              : downloaded
+                                ? t("voice.voiceReady")
+                                : t("voice.voiceDownload").replace("{mb}", String(item.size_mb || 60))}
+                          </span>
+                        </span>
+                        <span className="voice-card-side">
+                          {downloaded && !progress && (
+                            <span className="voice-card-check" aria-hidden="true">
+                              <Icon name="check" size={13} />
+                            </span>
+                          )}
+                          <button
+                            className="voice-card-play"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              previewVoice(item);
+                            }}
+                            title={t("voice.preview")}
+                            aria-label={t("voice.preview")}
+                          >
+                            <Icon name="play" size={13} />
+                          </button>
+                        </span>
+                        {progress && (
+                          <span className="voice-card-progress" aria-hidden="true">
+                            <i style={{ width: `${Math.max(2, Math.min(100, Number(progress.percent) || 0))}%` }} />
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="voice-slider-row">
+                  <span className="voice-slider-label">{t("voice.rate")}</span>
+                  <input
+                    type="range"
+                    min={75}
+                    max={150}
+                    step={5}
+                    value={voice.rate}
+                    onChange={(event) => actions.setVoiceRate(Number(event.target.value))}
+                    aria-label={t("voice.rate")}
+                  />
+                  <span className="voice-slider-val">{Math.round(voice.rate)}%</span>
+                </div>
+
+                <div className="voice-test-row">
+                  <input
+                    className="input"
+                    value={testText}
+                    onChange={(event) => setTestText(event.target.value)}
+                    placeholder={t("voice.testPlaceholder")}
+                    dir="auto"
+                  />
+                  <button
+                    className="btn voice-test-btn"
+                    onClick={() => {
+                      voiceChat.setConfig({ lang: voice.lang, voice: activeVoice, rate: voice.rate });
+                      actions.voiceSpeak(testText);
+                    }}
+                    disabled={!testText.trim()}
+                  >
+                    <Icon name="play" size={14} />
+                    {t("voice.speakTest")}
+                  </button>
+                </div>
+                {voice.ttsFailed && <div className="voice-error">{t("voice.ttsFailed")}</div>}
+              </section>
+
+              <section className="voice-panel voice-convo">
+                <header className="voice-panel-head">
+                  <div>
+                    <h3>{t("voice.conversation")}</h3>
+                    <p>{t("voice.conversationSub")}</p>
+                  </div>
+                  <span className="voice-convo-count">{messages.length}</span>
+                </header>
+                <div className="voice-chat" ref={chatRef}>
+                  {messages.length === 0 ? (
+                    <div className="voice-chat-empty">{t("voice.conversationEmpty")}</div>
+                  ) : (
+                    messages.map((message) => (
+                      <div key={message.id} className={`voice-bubble ${message.role === "user" ? "you" : "arc"}`}>
+                        {message.role !== "user" && (
+                          <span className="voice-bubble-avatar" aria-hidden="true">
+                            A
+                          </span>
+                        )}
+                        <div className="voice-bubble-body">
+                          <span className="voice-bubble-who">{message.role === "user" ? t("app.you") : "A.R.C"}</span>
+                          <span className="voice-bubble-text" dir="auto">
+                            {message.content}
+                          </span>
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </section>
+
+              <section className="voice-caps">
+                <span className="voice-cap">
+                  <b>{t("voice.stt")}</b>
+                  <em>{status.stt?.local ? t("voice.onDevice") : t("voice.notReady")}</em>
+                </span>
+                <span className="voice-cap">
+                  <b>{t("voice.tts")}</b>
+                  <em>{status.tts?.engine ? `${status.tts.engine} · ${t("voice.local")}` : t("voice.notReady")}</em>
+                </span>
+                <span className="voice-cap">
+                  <b>{t("voice.bargeIn")}</b>
+                  <em>{status.barge_in ? t("voice.on") : t("voice.off")}</em>
+                </span>
+                <span className="voice-cap">
+                  <b>{t("voice.endOfTurn")}</b>
+                  <em>{t("voice.endOfTurnValue")}</em>
+                </span>
+                <span className="voice-cap voice-cap-model">
+                  <b>{t("voice.model")}</b>
+                  <em>
+                    {t("voice.engineLine")
+                      .replace("{engine}", String(status.stt?.engine || "tinyasr"))
+                      .replace("{version}", String(status.version || status.stt?.version || "—"))}
+                  </em>
+                </span>
+              </section>
+            </div>
           </div>
         </div>
       </aside>

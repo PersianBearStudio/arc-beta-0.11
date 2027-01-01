@@ -92,6 +92,7 @@ export interface AppState {
   voiceState: string;
   voiceDevices: any;
   voiceName: string;
+  voiceRate: number;
   speakReplies: boolean;
   showReasoning: boolean;
   liveTrace: Trace;
@@ -156,6 +157,7 @@ const initialState: AppState = {
   voiceState: "idle",
   voiceDevices: null,
   voiceName: "",
+  voiceRate: 100,
   speakReplies: true,
   showReasoning: true,
   liveTrace: {},
@@ -250,7 +252,9 @@ export const actions = {
     commit({ lang });
     document.documentElement.dir = lang === "fa" ? "rtl" : "ltr";
     document.documentElement.lang = lang;
-    voiceChat.setConfig({ lang: lang === "fa" ? "fa" : "en", voice: state.voiceName || defaultVoiceFor(lang) });
+    const voice = state.voiceName && state.voiceName.startsWith(lang === "en" ? "en-" : "fa-") ? state.voiceName : defaultVoiceFor(lang);
+    if (voice !== state.voiceName) commit({ voiceName: voice });
+    voiceChat.setConfig({ lang: lang === "fa" ? "fa" : "en", voice, rate: state.voiceRate });
     try {
       localStorage.setItem("arc.lang", lang);
     } catch {
@@ -267,10 +271,14 @@ export const actions = {
       const reasoning = localStorage.getItem("arc.showReasoning");
       if (reasoning === "0" || reasoning === "1") commit({ showReasoning: reasoning === "1" });
       const voiceName = localStorage.getItem("arc.voiceName") || "";
-      if (voiceName) commit({ voiceName });
+      const voiceRate = Number(localStorage.getItem("arc.voiceRate") || "100");
+      const rate = Number.isFinite(voiceRate) ? Math.max(75, Math.min(150, voiceRate)) : 100;
+      const usable = voiceName && voiceName.startsWith(state.lang === "en" ? "en-" : "fa-") ? voiceName : defaultVoiceFor(state.lang);
+      commit({ voiceName: usable, voiceRate: rate });
       voiceChat.setConfig({
         lang: state.lang === "fa" ? "fa" : "en",
-        voice: voiceName || defaultVoiceFor(state.lang),
+        voice: usable,
+        rate,
       });
     } catch {
       /* ignore */
@@ -1031,6 +1039,12 @@ export const actions = {
           languages: status?.languages ?? [],
         },
       });
+      const voices: any[] = status?.tts?.voices ?? [];
+      if (voices.length > 0 && state.voiceName && !voices.some((item) => item.id === state.voiceName)) {
+        const fallback = defaultVoiceFor(state.lang);
+        commit({ voiceName: fallback });
+        voiceChat.setConfig({ voice: fallback });
+      }
     } catch {
       /* voice is optional */
     }
@@ -1111,8 +1125,8 @@ export const actions = {
   /** Open the voice channel. `handsFree` keeps the mic open for a full conversation. */
   async startVoice(options: { handsFree?: boolean } = {}) {
     const lang = state.lang === "fa" ? "fa" : "en";
-    const voice = state.voiceName || defaultVoiceFor(lang);
-    voiceChat.setConfig({ lang, voice });
+    const voice = state.voiceName && state.voiceName.startsWith(lang === "en" ? "en-" : "fa-") ? state.voiceName : defaultVoiceFor(lang);
+    voiceChat.setConfig({ lang, voice, rate: state.voiceRate });
     await voiceChat.start({ handsFree: options.handsFree ?? false, lang, voice });
     const snapshot = voiceChat.getState();
     if (snapshot.error) {
@@ -1142,12 +1156,30 @@ export const actions = {
     } catch {
       /* ignore */
     }
+    const lang = name.startsWith("en-") ? "en" : "fa";
+    void api
+      .voicePrepare(name, lang)
+      .then(() => actions.loadVoice())
+      .catch(() => undefined);
+  },
+
+  setVoiceRate(rate: number) {
+    const value = Math.max(75, Math.min(150, Math.round(rate / 5) * 5));
+    commit({ voiceRate: value });
+    voiceChat.setConfig({ rate: value });
+    try {
+      localStorage.setItem("arc.voiceRate", String(value));
+    } catch {
+      /* ignore */
+    }
   },
 
   /** One-shot TTS test from the voice panel. */
   async voiceSpeak(text: string) {
     if (!text.trim()) return;
-    voiceChat.setConfig({ lang: state.lang === "fa" ? "fa" : "en", voice: state.voiceName || defaultVoiceFor(state.lang) });
+    const lang = state.lang === "fa" ? "fa" : "en";
+    const voice = state.voiceName && state.voiceName.startsWith(lang === "en" ? "en-" : "fa-") ? state.voiceName : defaultVoiceFor(lang);
+    voiceChat.setConfig({ lang, voice, rate: state.voiceRate });
     voiceChat.speak(text);
   },
 

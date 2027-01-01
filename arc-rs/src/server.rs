@@ -127,6 +127,7 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/api/voice/devices", get(voice_devices))
         .route("/api/voice/transcribe", post(voice_transcribe))
         .route("/api/voice/speak", post(voice_speak))
+        .route("/api/voice/prepare", post(voice_prepare))
         .route("/api/reports/overview", get(reports_overview))
         .route("/api/reports/errors", get(empty_errors))
         .route("/api/reports/experience", get(empty_experience))
@@ -1156,17 +1157,25 @@ async fn voice_speak(State(state): State<Arc<AppState>>, Json(body): Json<Value>
     let rate = body.get("rate").and_then(|v| v.as_i64()).map(|v| v as i32);
     let format = body.get("format").and_then(|v| v.as_str());
     match state.voice.speak(text, voice, lang, rate, format).await {
-        Ok(bytes) => {
+        Ok(spoken) => {
             let mut headers = axum::http::HeaderMap::new();
-            let content_type = if format.map(|f| matches!(f.to_lowercase().as_str(), "wav" | "pcm")).unwrap_or(false) {
-                "audio/wav"
-            } else {
-                "audio/mpeg"
-            };
-            headers.insert(header::CONTENT_TYPE, content_type.parse().unwrap());
+            headers.insert(header::CONTENT_TYPE, spoken.mime.parse().unwrap());
             headers.insert(header::CACHE_CONTROL, "private, max-age=86400".parse().unwrap());
-            (headers, bytes).into_response()
+            headers.insert("x-sample-rate", spoken.sample_rate.to_string().parse().unwrap());
+            headers.insert("x-channels", "1".parse().unwrap());
+            headers.insert("x-bits", "16".parse().unwrap());
+            headers.insert(header::ACCESS_CONTROL_EXPOSE_HEADERS, "x-sample-rate, x-channels, x-bits".parse().unwrap());
+            (headers, spoken.bytes).into_response()
         }
+        Err(error) => err_json(StatusCode::BAD_REQUEST, error),
+    }
+}
+
+async fn voice_prepare(State(state): State<Arc<AppState>>, Json(body): Json<Value>) -> Response {
+    let voice = body.get("voice").and_then(|v| v.as_str());
+    let lang = body.get("language").or_else(|| body.get("lang")).and_then(|v| v.as_str());
+    match state.voice.prepare_voice(voice, lang).await {
+        Ok(value) => ok_json(value),
         Err(error) => err_json(StatusCode::BAD_REQUEST, error),
     }
 }
