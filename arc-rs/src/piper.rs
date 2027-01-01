@@ -9,8 +9,6 @@ use std::collections::HashMap;
 use std::path::Path;
 
 pub const SAMPLE_RATE: u32 = 22_050;
-pub const MODEL_FILE: &str = "fa_IR-ganji-medium.onnx";
-pub const CONFIG_FILE: &str = "fa_IR-ganji-medium.onnx.json";
 
 pub struct Piper {
     session: Session,
@@ -23,19 +21,28 @@ pub struct Piper {
 }
 
 impl Piper {
-    pub fn load(dir: &Path, data_dir: &Path) -> Result<Self, String> {
+    /// Load one Piper voice from its `.onnx` model and `.onnx.json` config.
+    /// `espeak_lang` selects the bundled eSpeak data (`fa`, `en`, …) and
+    /// `espeak_voice` is the voice name recorded in the config (`fa`, `en-us`, …).
+    pub fn load(
+        model_path: &Path,
+        config_path: &Path,
+        espeak_lang: &str,
+        espeak_voice: &str,
+        data_dir: &Path,
+    ) -> Result<Self, String> {
         std::fs::create_dir_all(data_dir)
             .map_err(|error| format!("cannot create {}: {error}", data_dir.display()))?;
-        espeak_ng::install_bundled_language(data_dir, "fa")
-            .map_err(|error| format!("could not install the eSpeak Persian data: {error}"))?;
-        let engine = espeak_ng::EspeakNg::with_data_dir("fa", data_dir)
-            .map_err(|error| format!("eSpeak NG could not start: {error}"))?;
+        espeak_ng::install_bundled_language(data_dir, espeak_lang)
+            .map_err(|error| format!("could not install the eSpeak '{espeak_lang}' data: {error}"))?;
+        let engine = espeak_ng::EspeakNg::with_data_dir(espeak_voice, data_dir)
+            .map_err(|error| format!("eSpeak NG could not start ({espeak_voice}): {error}"))?;
         let session = Session::builder()
             .map_err(|error| format!("onnx runtime builder failed: {error}"))?
-            .commit_from_file(dir.join(MODEL_FILE))
-            .map_err(|error| format!("could not load {}: {error}", dir.join(MODEL_FILE).display()))?;
-        let config_text = std::fs::read_to_string(dir.join(CONFIG_FILE))
-            .map_err(|error| format!("could not read {}: {error}", dir.join(CONFIG_FILE).display()))?;
+            .commit_from_file(model_path)
+            .map_err(|error| format!("could not load {}: {error}", model_path.display()))?;
+        let config_text = std::fs::read_to_string(config_path)
+            .map_err(|error| format!("could not read {}: {error}", config_path.display()))?;
         let config: Value = serde_json::from_str(&config_text)
             .map_err(|error| format!("invalid piper config: {error}"))?;
         let mut id_map: HashMap<char, Vec<i64>> = HashMap::new();

@@ -174,6 +174,55 @@ pub async fn send_image(state: &Arc<AppState>, tctx: &TurnCtx, args: &Value) -> 
     .with_artifacts(vec![artifact])
 }
 
+/// Extract text from an image with the Windows OCR engine (WinRT). Used as a
+/// local fallback when the cloud vision model is unavailable.
+#[cfg(windows)]
+pub async fn ocr_image(path: &std::path::Path) -> Result<String, String> {
+    const SCRIPT: &str = r#"Add-Type -AssemblyName System.Runtime.WindowsRuntime
+$null = [Windows.Storage.StorageFile, Windows.Storage, ContentType = WindowsRuntime]
+$null = [Windows.Media.Ocr.OcrEngine, Windows.Foundation, ContentType = WindowsRuntime]
+$null = [Windows.Graphics.Imaging.BitmapDecoder, Windows.Foundation, ContentType = WindowsRuntime]
+function Await($task, $type) {
+    $method = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]
+    $net = $method.MakeGenericMethod($type).Invoke($null, @($task))
+    $net.Wait(-1) | Out-Null
+    $net.Result
+}
+$engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
+if (-not $engine) {
+    $lang = [Windows.Media.Ocr.OcrEngine]::AvailableRecognizerLanguages | Select-Object -First 1
+    if ($lang) { $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage($lang) }
+}
+if (-not $engine) { Write-Error 'no OCR language is installed'; exit 1 }
+$file = Await ([Windows.Storage.StorageFile]::GetFileFromPathAsync('__PATH__')) ([Windows.Storage.StorageFile])
+$stream = Await ($file.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream])
+$decoder = Await ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($stream)) ([Windows.Graphics.Imaging.BitmapDecoder])
+$bitmap = Await ($decoder.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
+$result = Await ($engine.RecognizeAsync($bitmap)) ([Windows.Media.Ocr.OcrResult])
+($result.Lines | ForEach-Object { $_.Text }) -join [Environment]::NewLine
+"#;
+    let target = path.to_string_lossy().replace('\'', "''");
+    let script = SCRIPT.replace("__PATH__", &target);
+    let result = run_command("powershell", &powershell(&script), None, 45).await?;
+    if result.code != 0 {
+        return Err(format!(
+            "OCR failed: {}",
+            super::clip(&format!("{} {}", result.stderr, result.stdout), 240)
+        ));
+    }
+    let text = result.stdout.trim().to_string();
+    if text.is_empty() {
+        return Err("OCR found no text in the image".into());
+    }
+    Ok(text.chars().take(6000).collect())
+}
+
+#[cfg(not(windows))]
+pub async fn ocr_image(path: &std::path::Path) -> Result<String, String> {
+    let _ = path;
+    Err("the OCR fallback is only available on Windows".into())
+}
+
 pub async fn screen_describe(state: &Arc<AppState>, tctx: &TurnCtx, args: &Value) -> ToolOutcome {
     let settings = state.settings.get();
     if !settings.vision_allow_cloud_upload {
@@ -232,6 +281,22 @@ pub async fn screen_describe(state: &Arc<AppState>, tctx: &TurnCtx, args: &Value
             let reply = if text.is_empty() { "The vision model returned no description.".to_string() } else { text.clone() };
             ToolOutcome::ok_data(reply, json!({ "image": path, "answer": text, "model": outcome.model }))
         }
-        Err(error) => ToolOutcome::fail(format!("vision model failed: {error}")),
+        Err(error) => {
+            let error_text = error.to_string();
+            match ocr_image(&target).await {
+                Ok(text) => {
+                    let reply = format!(
+                        "The vision model is unavailable right now ({error_text}), so this is the text read from the image by local OCR:\n{text}"
+                    );
+                    ToolOutcome::ok_data(
+                        reply,
+                        json!({ "image": path, "answer": text, "engine": "ocr", "vision_error": error_text }),
+                    )
+                }
+                Err(ocr_error) => ToolOutcome::fail(format!(
+                    "vision model failed: {error_text}; local OCR fallback also failed: {ocr_error}"
+                )),
+            }
+        }
     }
 }

@@ -349,10 +349,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e585b54be683907d450a188657fc03c48e009595b2731b4ea50a2145737f5c50"
 dependencies = [
  "bitflags",
+ "espeak-ng-data-dict-en",
  "espeak-ng-data-dict-fa",
  "espeak-ng-data-phonemes",
  "thiserror 1.0.69",
 ]
+
+[[package]]
+name = "espeak-ng-data-dict-en"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e68c36e5f6fa31d0da74b66bd356478540ae87dba31a3f43fe24966797f5aa0f"
 
 [[package]]
 name = "espeak-ng-data-dict-fa"

@@ -7,7 +7,7 @@ use crate::config::VERSION;
 use crate::db::new_id;
 use crate::tools::{self, AppState};
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
-use axum::extract::{Multipart, Path as AxumPath, Query, Request, State};
+use axum::extract::{DefaultBodyLimit, Multipart, Path as AxumPath, Query, Request, State};
 use axum::http::{header, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Redirect, Response};
@@ -132,6 +132,8 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/api/voice/transcribe", post(voice_transcribe))
         .route("/api/voice/speak", post(voice_speak))
         .route("/api/voice/prepare", post(voice_prepare))
+        .route("/api/voice/import", post(voice_import).layer(DefaultBodyLimit::max(320 * 1024 * 1024)))
+        .route("/api/voice/voices/{voice_id}", delete(voice_delete))
         .route("/api/reports/overview", get(reports_overview))
         .route("/api/reports/errors", get(empty_errors))
         .route("/api/reports/experience", get(empty_experience))
@@ -1256,6 +1258,73 @@ async fn voice_prepare(State(state): State<Arc<AppState>>, Json(body): Json<Valu
     let voice = body.get("voice").and_then(|v| v.as_str());
     let lang = body.get("language").or_else(|| body.get("lang")).and_then(|v| v.as_str());
     match state.voice.prepare_voice(voice, lang).await {
+        Ok(value) => ok_json(value),
+        Err(error) => err_json(StatusCode::BAD_REQUEST, error),
+    }
+}
+
+async fn voice_import(State(state): State<Arc<AppState>>, mut multipart: Multipart) -> Response {
+    let mut onnx: Option<(Option<String>, Vec<u8>)> = None;
+    let mut config: Option<Vec<u8>> = None;
+    let mut label = String::new();
+    let mut lang: Option<String> = None;
+    let mut gender: Option<String> = None;
+    let mut description: Option<String> = None;
+    while let Ok(Some(field)) = multipart.next_field().await {
+        let name = field.name().unwrap_or("").to_string();
+        match name.as_str() {
+            "label" => {
+                if let Ok(text) = field.text().await {
+                    label = text;
+                }
+            }
+            "lang" | "language" => {
+                if let Ok(text) = field.text().await {
+                    lang = Some(text);
+                }
+            }
+            "gender" => {
+                if let Ok(text) = field.text().await {
+                    gender = Some(text);
+                }
+            }
+            "description" => {
+                if let Ok(text) = field.text().await {
+                    description = Some(text);
+                }
+            }
+            "onnx" | "model" => {
+                let file_name = field.file_name().map(|value| value.to_string());
+                match field.bytes().await {
+                    Ok(bytes) => onnx = Some((file_name, bytes.to_vec())),
+                    Err(_) => return err_json(StatusCode::BAD_REQUEST, "could not read the model upload"),
+                }
+            }
+            "config" | "onnx_json" => match field.bytes().await {
+                Ok(bytes) => config = Some(bytes.to_vec()),
+                Err(_) => return err_json(StatusCode::BAD_REQUEST, "could not read the config upload"),
+            },
+            _ => {}
+        }
+    }
+    let Some((onnx_name, onnx_bytes)) = onnx else {
+        return err_json(StatusCode::BAD_REQUEST, "a .onnx model file is required");
+    };
+    let Some(config_bytes) = config else {
+        return err_json(StatusCode::BAD_REQUEST, "the matching .onnx.json config file is required");
+    };
+    match state
+        .voice
+        .import_voice(label, lang, gender, description, onnx_name, onnx_bytes, config_bytes)
+        .await
+    {
+        Ok(value) => ok_json(value),
+        Err(error) => err_json(StatusCode::BAD_REQUEST, error),
+    }
+}
+
+async fn voice_delete(State(state): State<Arc<AppState>>, AxumPath(voice_id): AxumPath<String>) -> Response {
+    match state.voice.delete_voice(&voice_id).await {
         Ok(value) => ok_json(value),
         Err(error) => err_json(StatusCode::BAD_REQUEST, error),
     }
