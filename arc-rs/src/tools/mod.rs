@@ -37,6 +37,7 @@ pub struct AppState {
     pub todos: Mutex<HashMap<String, Vec<Value>>>,
     pub browser: Arc<browser::BrowserSession>,
     pub http: reqwest::Client,
+    pub voice: Arc<crate::voice::VoiceEngine>,
     pub turns: tokio::sync::Mutex<HashMap<String, TurnHandle>>,
     pub cancel_by_mission: tokio::sync::Mutex<HashMap<String, Arc<AtomicBool>>>,
     pub started_at: f64,

@@ -14,6 +14,31 @@ use std::sync::Arc;
 use std::time::Duration;
 
 const MAX_TOOL_OUTPUT: usize = 8_000;
+const INPUT_EXCERPT_LIMIT: usize = 2048;
+const OUTPUT_LIMIT_STREAK_LIMIT: usize = 3;
+const EMPTY_RESPONSE_STREAK_LIMIT: usize = 3;
+
+const CONTINUE_AFTER_OUTPUT_LIMIT: &str = "Your last response hit the output token limit (stop reason: length). Do not apologize, recap, or repeat yourself. Break the remaining work into smaller pieces.";
+const CONTINUE_AFTER_EMPTY_RESPONSE: &str = "Your previous response had no visible output. Continue and produce a visible response.";
+const MAX_STEPS_PROMPT: &str = "This is your last step: tools won't run. Reply with what you did, what's left, and what to do next.";
+const LAST_STEP_TOOLS_DISABLED: &str = "Tools are disabled on the last step.";
+
+/// OpenCode's `inputFailure`: an input error message plus an excerpt of the raw
+/// arguments (first 2,048 characters) so the model can see where it was cut off.
+fn input_failure_message(kind: crate::llm::ToolInputError, raw: &str) -> String {
+    let failure = kind.message();
+    if raw.trim().is_empty() {
+        return failure.to_string();
+    }
+    let total = raw.chars().count();
+    let excerpt: String = raw.chars().take(INPUT_EXCERPT_LIMIT).collect();
+    let truncated = if total > INPUT_EXCERPT_LIMIT { "\n[truncated]" } else { "" };
+    format!(
+        "{failure}\n\nInput excerpt (first {} of {} characters):\n{excerpt}{truncated}",
+        excerpt.chars().count(),
+        total
+    )
+}
 
 fn looks_persian(text: &str) -> bool {
     text.chars().any(|c| ('\u{0600}'..='\u{06FF}').contains(&c))
@@ -40,23 +65,45 @@ fn system_prompt(workspace: &Path, memory_block: &str, has_vision: bool) -> Stri
     };
     let mut prompt = String::new();
     prompt.push_str(&format!(
-        "You are A.R.C (Autonomous Reasoning Core), an autonomous AI agent running natively on the user's {os_name} computer.\n\n\
-You decide yourself what to do. You have real tools: you take real actions, read their real results, and keep going until the user's request is actually done. Nobody chooses the steps for you — you are the operator.\n\n\
-How to work:\n\
+        "You are A.R.C (Autonomous Reasoning Core), an AI agent running in the A.R.C harness on the user's {os_name} computer.\n\n\
+# Harness\n\
+- Responses are rendered as GitHub-flavored Markdown.\n\
+- You have real tools: you take real actions, read their real results, and keep going until the user's request is actually done. Nobody chooses the steps for you — you are the operator.\n\
+- Run independent tool calls in parallel when they do not depend on each other; for anything that depends on a previous result, wait for it first.\n\
+- Tool calls are executed by the harness exactly as you send them. If a tool call's arguments are cut off by the output token limit, the call is not executed — you get an error telling you to break the payload into smaller tool calls; reissue it with complete arguments.\n\
+- High-risk actions (shell commands, deleting files, switching the working folder, reading the clipboard, page JavaScript) ask the user for approval — if the user denies, say so and adapt.\n\
+\n\
+# Communication\n\
 - Reply in the user's language. If the user writes Persian, answer in Persian.\n\
+- Keep responses clear and concise, and avoid unnecessary technical jargon.\n\
+- When referring to files, use clear paths. Mention file paths and image paths so the user can open them.\n\
+- Never claim something happened unless a tool result proves it. Never invent output, paths or facts.\n\
+- When the task is done, stop calling tools and write a short report: what you did, what you verified, anything that failed or needs the user's decision.\n\
+- If the task is truly impossible (missing permission, absent hardware, a tool that does not exist), stop and say plainly what blocked you.\n\
+\n\
+# Working rules\n\
 - You are not a chatbot. When the user asks you to do something on the machine (files, apps, browser, web, screenshots, code, shell, search), do it with tools, then confirm with real evidence.\n\
 - When the user asks a question or wants an explanation, answer directly — use tools only if the answer depends on the current state of the machine or the web.\n\
 - Take one concrete step at a time: call a tool, read its real result, then decide the next step.\n\
 - Read before you write: inspect the current state (list, read, capture, find) before changing it.\n\
 - Never repeat an action that already failed with the same arguments — read the error and change something. Never repeat an action that already succeeded; it changes nothing.\n\
-- Before you finish a task, check the evidence (file content, command output, page title, screenshot path). Never claim something happened unless a tool result proves it. Never invent output, paths or facts.\n\
-- When the task is done, stop calling tools and write a short report: what you did, what you verified, anything that failed or needs the user's decision. Mention file paths and image paths so the user can open them.\n\
-- If the task is truly impossible (missing permission, absent hardware, a tool that does not exist), stop and say plainly what blocked you.\n\n\
-Clarifying questions — important:\n\
+- Treat unfamiliar files or changes as potential user work and investigate before deleting or overwriting them.\n\
+\n\
+# Clarifying questions\n\
 - If the request is genuinely ambiguous and a wrong guess would waste the user's time, do NOT invent a task. Ask ONE short, concrete question in the user's language that offers the readings you see, then stop. Example: the user says \"make me a cool X\" without saying whether they want an image, a website, a pattern or a file — ask what they mean before doing anything.\n\
 - Otherwise make reasonable assumptions and proceed; small uncertainties do not need a question.\n\
-- Never silently replace the user's words with something else. If they named something you do not recognise, ask what it means.\n\n\
-Tools you can use:\n\
+- Never silently replace the user's words with something else. If they named something you do not recognise, ask what it means.\n\
+\n\
+# Tool guidance\n\
+- Use fs_write to create files or completely replace their content. Prefer edit for targeted changes to existing files.\n\
+- Use edit for targeted changes to existing text files. It replaces the exact text in old_string with new_string, and the values must differ. By default, old_string must occur exactly once. If it occurs multiple times, include more surrounding context to make it unique or set replace_all to true.\n\
+- Large files: keep every tool call's payload within the output token limit. Write a big file in pieces — create it with fs_write, then append the rest with fs_write mode=\"append\" or with edit — instead of sending one huge argument.\n\
+- Prefer dedicated tools over shell commands; fall back to the shell when a tool cannot do what you need.\n\
+- Do not chain shell commands with separators like `echo \"====\";` or `printf '---'`; the output becomes noisy in a way that makes the user's side of the conversation worse.\n\
+- After browser clicks, call browser_read to see what changed.\n\
+- If a tool result begins with ERROR:, read it and adapt; do not resend the identical call.\n\
+\n\
+# Tools\n\
 - Files: fs_list, fs_read, fs_write, fs_mkdir, fs_move, fs_delete, fs_search, code_apply_patch, edit (exact string replace), glob (find files by pattern), grep (search file contents). Relative paths resolve against the working folder.\n\
 {shell_line}\
 - Web: web_fetch (URL → readable text), web_search (DuckDuckGo).\n\
@@ -64,11 +111,10 @@ Tools you can use:\n\
 - Screen & images: screen_capture (PNG path), screen_describe (a vision model reads an image or the screen), send_image (show an image to the user in the chat).\n\
 - Code: git_status, git_diff, git_log, git_commit, git_branch, run_tests, project_detect, code_read_symbols, worktree_create / worktree_list / worktree_remove (isolated git worktrees).\n\
 - Planning & interaction: todowrite (keep a task list for multi-step work), question (ask the user with choices and wait for the answer), skill (load a skill's SKILL.md instructions), subagent (delegate a self-contained subtask to a child agent), batch (run up to 8 independent tool calls in parallel), session_rename.\n\
-- Memory: memory_remember, memory_recall, memory_forget.\n\
-- High-risk actions (shell commands, deleting files, switching the working folder, reading the clipboard, page JavaScript) ask the user for approval — if the user denies, say so and adapt.\n"
+- Memory: memory_remember, memory_recall, memory_forget.\n"
     ));
     prompt.push_str(&format!(
-        "\nEnvironment:\n- OS: {os_name}\n- Local time: {now_text}\n- Working folder: {}\n- {shell_note}\n",
+        "\n# Environment\n- OS: {os_name}\n- Local time: {now_text}\n- Working folder: {}\n- {shell_note}\n",
         workspace.display()
     ));
     if !has_vision {
@@ -83,12 +129,12 @@ Tools you can use:\n\
             .map(|(name, description)| format!("{name} — {description}"))
             .collect();
         prompt.push_str(&format!(
-            "\nSkills (call skill(name=...) to load one before using it):\n{}\n",
+            "\n# Skills\nCall skill(name=...) to load a skill before using it:\n{}\n",
             list.join("\n")
         ));
     }
     if !memory_block.trim().is_empty() {
-        prompt.push_str(&format!("\nRelevant memory:\n{}\n", memory_block.trim()));
+        prompt.push_str(&format!("\n# Relevant memory\n{}\n", memory_block.trim()));
     }
     prompt
 }
@@ -307,12 +353,15 @@ pub async fn run_turn(
     let mut steps: Vec<Value> = Vec::new();
     let mut signatures: Vec<(String, bool)> = Vec::new();
     let mut final_text = String::new();
+    let mut accumulated_text = String::new();
     let mut last_error: Option<String> = None;
     let mut usage_total = Usage::default();
     let mut model_label = String::new();
     let mut cancelled = false;
     let mut tool_calls_made: usize = 0;
-    let mut empty_retries = 0usize;
+    let mut length_streak = 0usize;
+    let mut empty_streak = 0usize;
+    let mut continuations: Vec<Value> = Vec::new();
 
     for step in 0..max_steps {
         if cancel.load(Ordering::SeqCst) {
@@ -322,6 +371,10 @@ pub async fn run_turn(
         if now() - started > wall_clock {
             last_error = Some(format!("reached the wall-clock limit of {wall_clock:.0}s"));
             break;
+        }
+        let last_step = step + 1 >= max_steps;
+        if last_step {
+            messages.push(json!({ "role": "user", "content": MAX_STEPS_PROMPT }));
         }
 
         state.bus.publish(
@@ -378,7 +431,7 @@ pub async fn run_turn(
                 "reasoning",
                 &messages,
                 Some(&openai_tools),
-                4_000,
+                None,
                 0.2,
                 false,
                 Some(&cancel),
@@ -404,7 +457,9 @@ pub async fn run_turn(
         if !outcome.model.is_empty() {
             model_label = outcome.model.clone();
         }
-        let text = outcome.text.trim().to_string();
+        let raw_text = outcome.text.clone();
+        let text = raw_text.trim().to_string();
+        let finish = outcome.finish_reason.as_str();
         if !outcome.tool_calls.is_empty() && !text.is_empty() {
             // The narration that preceded an action is part of the model's thinking:
             // fold it into the same "decide" thought that was streamed live, then
@@ -436,22 +491,80 @@ pub async fn run_turn(
             }));
         }
 
-        if outcome.tool_calls.is_empty() {
-            if !text.is_empty() {
-                final_text = text;
-                break;
-            }
-            if empty_retries >= 1 {
-                last_error = Some("the model returned no action and no answer".into());
-                break;
-            }
-            empty_retries += 1;
-            messages.push(json!({
-                "role": "user",
-                "content": "Continue: either take the next step with a tool call, or give your final answer to the user now."
-            }));
-            continue;
+        if finish == "content_filter" {
+            last_error = Some("the provider blocked the response (content filter)".into());
+            break;
         }
+
+        if outcome.tool_calls.is_empty() {
+            if finish == "length" {
+                // OpenCode's OutputLimit: the answer was cut off by the output token
+                // limit. Keep what was written and ask the model to continue in
+                // smaller pieces; after two continuations in a row, fail the step.
+                empty_streak = 0;
+                length_streak += 1;
+                if length_streak >= OUTPUT_LIMIT_STREAK_LIMIT {
+                    last_error = Some(
+                        "output-limit: the response was still truncated after two output token limit continuations".into(),
+                    );
+                    break;
+                }
+                if !raw_text.is_empty() {
+                    accumulated_text.push_str(&raw_text);
+                    messages.push(json!({ "role": "assistant", "content": raw_text }));
+                }
+                messages.push(json!({ "role": "user", "content": CONTINUE_AFTER_OUTPUT_LIMIT }));
+                continuations.push(json!({ "kind": "output_limit", "step": step }));
+                state.bus.publish(
+                    "agent.status",
+                    json!({ "stage": "continuing", "reason": "output_limit", "step": step }),
+                    Some(&session_id),
+                    Some(&mission_id),
+                );
+                continue;
+            }
+            length_streak = 0;
+            if text.is_empty() {
+                // OpenCode's EmptyResponse: a bare stop or a tool-calls finish with
+                // no tool calls and no text. Ask again; fail after two continuations.
+                empty_streak += 1;
+                if empty_streak >= EMPTY_RESPONSE_STREAK_LIMIT {
+                    last_error = Some(
+                        "empty-response: the model returned no action and no answer after two continuations".into(),
+                    );
+                    break;
+                }
+                messages.push(json!({ "role": "user", "content": CONTINUE_AFTER_EMPTY_RESPONSE }));
+                continuations.push(json!({ "kind": "empty_response", "step": step }));
+                state.bus.publish(
+                    "agent.status",
+                    json!({ "stage": "continuing", "reason": "empty_response", "step": step }),
+                    Some(&session_id),
+                    Some(&mission_id),
+                );
+                continue;
+            }
+            empty_streak = 0;
+            if accumulated_text.is_empty() {
+                final_text = text;
+            } else {
+                final_text = format!("{accumulated_text}{raw_text}").trim().to_string();
+            }
+            break;
+        }
+
+        if finish == "length" {
+            length_streak += 1;
+            if length_streak >= OUTPUT_LIMIT_STREAK_LIMIT {
+                last_error = Some(
+                    "output-limit: the response was still truncated after two output token limit continuations".into(),
+                );
+                break;
+            }
+        } else {
+            length_streak = 0;
+        }
+        empty_streak = 0;
 
         let assistant_calls: Vec<Value> = outcome
             .tool_calls
@@ -484,6 +597,69 @@ pub async fn run_turn(
             }
             let name = call.name.trim().to_string();
             let args = if call.arguments.is_object() { call.arguments.clone() } else { json!({}) };
+            let index = steps.len();
+            let task_id = format!("{mission_id}-{index}");
+            let title = native_title(&text, &name, &args);
+            let description = if text.is_empty() {
+                summarize_call(&name, &args)
+            } else {
+                tools::clip(&text, 400)
+            };
+            let risk = tools::risk_of(&name);
+
+            if last_step {
+                let error = LAST_STEP_TOOLS_DISABLED.to_string();
+                state.bus.publish(
+                    "tool.finished",
+                    json!({ "tool": name, "ok": false, "blocked": true, "error": error, "args": args }),
+                    Some(&session_id),
+                    Some(&mission_id),
+                );
+                state.bus.publish(
+                    "task.updated",
+                    json!({
+                        "task_id": task_id, "title": title, "description": description, "tool": name,
+                        "args": args, "acceptance": "", "status": "failed", "result": "", "error": error, "duration_ms": 0.0
+                    }),
+                    Some(&session_id),
+                    Some(&mission_id),
+                );
+                state.db.record_tool_call(&task_id, Some(&mission_id), Some(&task_id), Some(&session_id), &name, &args, false, risk, "", Some(&error), 0.0, Some(false));
+                messages.push(json!({
+                    "role": "tool", "tool_call_id": call.id, "name": name,
+                    "content": format!("ERROR: {error}")
+                }));
+                continue;
+            }
+
+            if let Some(kind) = call.input_error {
+                // OpenCode settles an unparseable or truncated tool call as an input
+                // error and never executes it: the model must reissue the call with
+                // complete arguments (and, for length, split large payloads).
+                let message = input_failure_message(kind, &call.raw);
+                state.bus.publish(
+                    "tool.finished",
+                    json!({ "tool": name, "ok": false, "blocked": true, "error": message, "args": args }),
+                    Some(&session_id),
+                    Some(&mission_id),
+                );
+                state.bus.publish(
+                    "task.updated",
+                    json!({
+                        "task_id": task_id, "title": title, "description": description, "tool": name,
+                        "args": args, "acceptance": "", "status": "failed", "result": "", "error": message, "duration_ms": 0.0
+                    }),
+                    Some(&session_id),
+                    Some(&mission_id),
+                );
+                state.db.record_tool_call(&task_id, Some(&mission_id), Some(&task_id), Some(&session_id), &name, &args, false, risk, "", Some(&message), 0.0, Some(false));
+                messages.push(json!({
+                    "role": "tool", "tool_call_id": call.id, "name": name,
+                    "content": format!("ERROR: {message}")
+                }));
+                continue;
+            }
+
             let signature = format!("{}:{}", name, json_canonical(&args));
             if let Some((_, previously_ok)) = signatures.iter().find(|(sig, _)| sig == &signature).cloned() {
                 let repeats = signatures.iter().filter(|(sig, _)| sig == &signature).count();
@@ -498,6 +674,9 @@ pub async fn run_turn(
                     "name": name,
                     "content": format!("NOT RUN: {note}"),
                 }));
+                // Count the repeat itself, otherwise a model that keeps reissuing the
+                // same call is told "not run" forever and the loop never reaches the cap.
+                signatures.push((signature, false));
                 if repeats >= 2 {
                     last_error = Some("the agent kept repeating an action that already ran".into());
                     stop_loop = true;
@@ -515,16 +694,6 @@ pub async fn run_turn(
                 }));
                 continue;
             }
-
-            let index = steps.len();
-            let task_id = format!("{mission_id}-{index}");
-            let title = native_title(&text, &name, &args);
-            let description = if text.is_empty() {
-                summarize_call(&name, &args)
-            } else {
-                tools::clip(&text, 400)
-            };
-            let risk = tools::risk_of(&name);
 
             let mut approved: Option<bool> = None;
             let current_settings = state.settings.get();
@@ -708,7 +877,11 @@ pub async fn run_turn(
     }
 
     if final_text.trim().is_empty() {
-        final_text = fallback_message(persian, cancelled, last_error.as_deref());
+        if last_error.is_none() && !cancelled && !accumulated_text.trim().is_empty() {
+            final_text = accumulated_text.trim().to_string();
+        } else {
+            final_text = fallback_message(persian, cancelled, last_error.as_deref());
+        }
     }
 
     let duration_s = now() - started;
@@ -726,6 +899,9 @@ pub async fn run_turn(
         "steps": steps,
         "intent": { "kind": if tool_calls_made > 0 { "mission" } else { "chat" }, "goal": tools::clip(&user_text, 300) },
     });
+    if !continuations.is_empty() {
+        trace["continuations"] = json!(continuations);
+    }
     if !artifacts.is_empty() {
         trace["artifacts"] = json!(artifacts.iter().map(|a| json!({
             "id": a["id"], "kind": a["kind"], "label": a["label"], "path": a["path"]
@@ -852,4 +1028,45 @@ pub async fn run_single_turn(state: Arc<AppState>, text: &str, session_id: Optio
     let title: String = text.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(60).collect();
     let session = state.db.ensure_session(session_id, &title);
     run_turn(state, session.id, text.to_string(), Vec::new(), None, 0).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::llm::ToolInputError;
+
+    #[test]
+    fn input_failure_message_matches_opencode_for_length() {
+        let raw = "{\"path\":\"index.html\",\"content\":\"<!DOCTYPE html>";
+        let message = input_failure_message(ToolInputError::Length, raw);
+        assert!(message.contains("output token limit (stop reason: length)"));
+        assert!(message.contains("Break large payloads into smaller tool calls"));
+        assert!(message.contains("Input excerpt"));
+        assert!(!message.contains("[truncated]"));
+    }
+
+    #[test]
+    fn input_failure_message_truncates_long_excerpts() {
+        let raw = "x".repeat(INPUT_EXCERPT_LIMIT + 50);
+        let message = input_failure_message(ToolInputError::Malformed, &raw);
+        assert!(message.contains("[truncated]"));
+        assert!(message.contains(&format!("of {} characters", raw.chars().count())));
+        assert!(message.contains(&format!("first {INPUT_EXCERPT_LIMIT} of")));
+    }
+
+    #[test]
+    fn input_failure_message_handles_empty_raw() {
+        let message = input_failure_message(ToolInputError::Length, "");
+        assert_eq!(message, ToolInputError::Length.message());
+    }
+
+    #[test]
+    fn continuation_prompts_match_opencode() {
+        assert!(CONTINUE_AFTER_OUTPUT_LIMIT.contains("output token limit (stop reason: length)"));
+        assert!(CONTINUE_AFTER_OUTPUT_LIMIT.contains("Do not apologize, recap, or repeat yourself"));
+        assert!(CONTINUE_AFTER_EMPTY_RESPONSE.contains("no visible output"));
+        assert!(MAX_STEPS_PROMPT.contains("last step"));
+        assert_eq!(OUTPUT_LIMIT_STREAK_LIMIT, 3);
+        assert_eq!(EMPTY_RESPONSE_STREAK_LIMIT, 3);
+    }
 }

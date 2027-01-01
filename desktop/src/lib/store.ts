@@ -2,6 +2,7 @@
 
 import { useSyncExternalStore } from "react";
 import { api, ApiError } from "./api";
+import { defaultVoiceFor, voiceChat } from "./voice";
 import type {
   ActivityItem,
   Approval,
@@ -90,6 +91,7 @@ export interface AppState {
   voice: any;
   voiceState: string;
   voiceDevices: any;
+  voiceName: string;
   speakReplies: boolean;
   showReasoning: boolean;
   liveTrace: Trace;
@@ -153,6 +155,7 @@ const initialState: AppState = {
   voice: null,
   voiceState: "idle",
   voiceDevices: null,
+  voiceName: "",
   speakReplies: true,
   showReasoning: true,
   liveTrace: {},
@@ -247,6 +250,7 @@ export const actions = {
     commit({ lang });
     document.documentElement.dir = lang === "fa" ? "rtl" : "ltr";
     document.documentElement.lang = lang;
+    voiceChat.setConfig({ lang: lang === "fa" ? "fa" : "en", voice: state.voiceName || defaultVoiceFor(lang) });
     try {
       localStorage.setItem("arc.lang", lang);
     } catch {
@@ -262,6 +266,12 @@ export const actions = {
       if (speak === "0" || speak === "1") commit({ speakReplies: speak === "1" });
       const reasoning = localStorage.getItem("arc.showReasoning");
       if (reasoning === "0" || reasoning === "1") commit({ showReasoning: reasoning === "1" });
+      const voiceName = localStorage.getItem("arc.voiceName") || "";
+      if (voiceName) commit({ voiceName });
+      voiceChat.setConfig({
+        lang: state.lang === "fa" ? "fa" : "en",
+        voice: voiceName || defaultVoiceFor(state.lang),
+      });
     } catch {
       /* ignore */
     }
@@ -1012,7 +1022,15 @@ export const actions = {
         api.voiceStatus().catch(() => null),
         api.voiceDevices().catch(() => null),
       ]);
-      commit({ voice: status, voiceDevices: devices });
+      commit({
+        voice: status,
+        voiceDevices: {
+          ...(devices || {}),
+          stt: status?.stt ?? null,
+          tts: status?.tts ?? null,
+          languages: status?.languages ?? [],
+        },
+      });
     } catch {
       /* voice is optional */
     }
@@ -1084,56 +1102,53 @@ export const actions = {
     }
   },
 
+  /** Speak a reply through the neural voice (sentence queue, barge-in aware). */
   async speak(text: string) {
     if (!text.trim()) return;
+    voiceChat.speak(text.slice(0, 8_000));
+  },
+
+  /** Open the voice channel. `handsFree` keeps the mic open for a full conversation. */
+  async startVoice(options: { handsFree?: boolean } = {}) {
+    const lang = state.lang === "fa" ? "fa" : "en";
+    const voice = state.voiceName || defaultVoiceFor(lang);
+    voiceChat.setConfig({ lang, voice });
+    await voiceChat.start({ handsFree: options.handsFree ?? false, lang, voice });
+    const snapshot = voiceChat.getState();
+    if (snapshot.error) {
+      toast("err", snapshot.error);
+      return;
+    }
+    if (snapshot.handsFree) toast("info", state.lang === "fa" ? "گفتگوی صوتی شروع شد — حرف بزنید" : "voice chat is on — just talk");
+  },
+
+  stopVoice() {
+    voiceChat.stop();
+  },
+
+  finishVoice() {
+    voiceChat.finish();
+  },
+
+  stopSpeaking() {
+    voiceChat.stopSpeaking();
+  },
+
+  setVoiceName(name: string) {
+    commit({ voiceName: name });
+    voiceChat.setConfig({ voice: name });
     try {
-      await api.voiceSpeak(text.slice(0, 3_500), state.lang === "fa" ? "fa" : "en");
-    } catch (error) {
-      // Speaking is a convenience; never turn a failure into a blocking error.
-      pushActivity({ kind: "error", title: "speech failed", detail: describeError(error) });
+      localStorage.setItem("arc.voiceName", name);
+    } catch {
+      /* ignore */
     }
   },
 
-  async voiceListen() {
-    busy("voice", true);
-    try {
-      const turn = await api.voiceListen({ expect_wake_word: false, speak_reply: true });
-      if (turn?.transcript?.text) pushActivity({ kind: "info", title: "heard", detail: turn.transcript.text });
-      if (turn?.reply) pushActivity({ kind: "info", title: "answered", detail: String(turn.reply).slice(0, 160) });
-      void actions.refreshSession();
-      void actions.loadSessions();
-    } catch (error) {
-      toast("err", describeError(error));
-    } finally {
-      busy("voice", false);
-    }
-  },
-
+  /** One-shot TTS test from the voice panel. */
   async voiceSpeak(text: string) {
-    try {
-      await api.voiceSpeak(text);
-    } catch (error) {
-      toast("err", describeError(error));
-    }
-  },
-
-  async voiceStop() {
-    try {
-      await api.voiceStop();
-    } catch (error) {
-      toast("err", describeError(error));
-    }
-  },
-
-  async voiceContinuous(start: boolean) {
-    try {
-      const result = await api.voiceContinuous(start);
-      toast("info", start ? "continuous mode requested" : "continuous mode stopped");
-      return result;
-    } catch (error) {
-      toast("err", describeError(error));
-      return null;
-    }
+    if (!text.trim()) return;
+    voiceChat.setConfig({ lang: state.lang === "fa" ? "fa" : "en", voice: state.voiceName || defaultVoiceFor(state.lang) });
+    voiceChat.speak(text);
   },
 
   // -- settings ------------------------------------------------------------
@@ -1181,6 +1196,16 @@ export const actions = {
     }
   },
 };
+
+// The voice channel hands finished utterances back as ordinary chat turns.
+voiceChat.setHandlers({
+  isBusy: () => state.isThinking || Boolean(state.streaming),
+  onUtterance: (text) => {
+    if (!text.trim()) return;
+    pushActivity({ kind: "info", title: "heard", detail: text.slice(0, 160) });
+    void actions.send(text);
+  },
+});
 
 // ---------------------------------------------------------------------------
 // stream handling
@@ -1268,9 +1293,16 @@ export function applyEvent(event: StreamEvent) {
   switch (kind) {
     case "token": {
       commit((current) => ({ streaming: current.streaming + (data.text || "") }));
+      // Voice chat: speak the answer sentence by sentence while it streams.
+      if (voiceChat.getState().active && (!event.session_id || event.session_id === state.activeSessionId)) {
+        voiceChat.feed(state.streaming);
+      }
       break;
     }
     case "stream.reset": {
+      if (voiceChat.getState().active && (!event.session_id || event.session_id === state.activeSessionId)) {
+        voiceChat.endSegment();
+      }
       commit({ streaming: "" });
       break;
     }
@@ -1483,7 +1515,9 @@ export function applyEvent(event: StreamEvent) {
         commit((current) => ({ messages: current.messages.filter((item) => item.id !== message.id) }));
         break;
       }
-      if (state.speakReplies) void actions.speak(text);
+      if (voiceChat.getState().active && (!event.session_id || event.session_id === state.activeSessionId)) {
+        voiceChat.finishSegment(text);
+      } else if (state.speakReplies) void actions.speak(text);
       break;
     }
     case "turn.finished": {
@@ -1500,11 +1534,15 @@ export function applyEvent(event: StreamEvent) {
       }));
       if (!hadPending) void actions.refreshSession();
       void actions.loadSessions();
+      voiceChat.notifyTurnFinished();
       break;
     }
     case "assistant.stored": {
       // The server's row is authoritative (it includes verification and usage), and
       // now carries the reply text too.
+      if (voiceChat.getState().active && (!event.session_id || event.session_id === state.activeSessionId)) {
+        voiceChat.finishSegment(String(data.text || ""));
+      }
       const payload = { ...(data as Record<string, any>), session_id: event.session_id, mission_id: event.mission_id };
       if (state.streaming) {
         // An answer is mid-reveal: hold the final row and let the typewriter finish.

@@ -10,6 +10,7 @@ mod llm;
 mod questions;
 mod server;
 mod tools;
+mod voice;
 
 use crate::approvals::ApprovalBroker;
 use crate::bus::{now, EventBus};
@@ -40,7 +41,7 @@ fn build_state(settings: Settings) -> Result<Arc<AppState>, String> {
         .user_agent("ARC/1.0 (+native agent core)")
         .build()
         .map_err(|e| format!("cannot build the HTTP client: {e}"))?;
-    let _ = root;
+    let voice = Arc::new(voice::VoiceEngine::new(&root, bus.clone(), http.clone()));
     Ok(Arc::new(AppState {
         settings,
         db,
@@ -51,6 +52,7 @@ fn build_state(settings: Settings) -> Result<Arc<AppState>, String> {
         todos: std::sync::Mutex::new(HashMap::new()),
         browser: Arc::new(BrowserSession::new()),
         http,
+        voice,
         turns: Mutex::new(HashMap::new()),
         cancel_by_mission: Mutex::new(HashMap::new()),
         started_at: now(),
@@ -59,6 +61,9 @@ fn build_state(settings: Settings) -> Result<Arc<AppState>, String> {
 
 #[tokio::main]
 async fn main() {
+    // Both ring (reqwest) and aws-lc-rs (ureq inside msedge-tts) are in the
+    // dependency graph, so rustls cannot pick a process default by itself.
+    let _ = rustls::crypto::ring::default_provider().install_default();
     let args: Vec<String> = std::env::args().collect();
     let mut host: Option<String> = None;
     let mut port: Option<u16> = None;

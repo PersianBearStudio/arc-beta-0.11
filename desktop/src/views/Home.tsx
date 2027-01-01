@@ -8,8 +8,9 @@ import { QuestionCard } from "../components/QuestionCard";
 import { TraceView } from "../components/Trace";
 import { Thinking } from "../components/Thinking";
 import { WorkspacePicker } from "../components/WorkspacePicker";
+import { VoiceRoom } from "./Voice";
 import { Icon } from "../components/ui";
-import { WavRecorder } from "../lib/recorder";
+import { useVoiceChat, voiceChat } from "../lib/voice";
 import { api } from "../lib/api";
 import { actions, useStore } from "../lib/store";
 import { makeT, type T } from "../lib/i18n";
@@ -131,10 +132,14 @@ export function Home({
   const state = useStore();
   const t = makeT(state.lang);
   const [draft, setDraft] = useState("");
-  const [recording, setRecording] = useState(false);
   const [requesting, setRequesting] = useState(false);
-  const [level, setLevel] = useState(0);
   const [micError, setMicError] = useState<string | null>(null);
+  const voice = useVoiceChat();
+  const recording = voice.active;
+  const level = voice.level;
+  const handsFree = voice.active && voice.handsFree;
+  const listening = voice.active && (voice.phase === "listening" || voice.phase === "hearing" || voice.phase === "connecting");
+  const voicePartial = voice.partial;
   const [copied, setCopied] = useState<string | null>(null);
   const [elapsed, setElapsed] = useState(0);
   const [pinned, setPinned] = useState(true);
@@ -142,9 +147,9 @@ export function Home({
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [preview, setPreview] = useState<any | null>(null);
   const [workspaceOpen, setWorkspaceOpen] = useState(false);
+  const [voiceRoomOpen, setVoiceRoomOpen] = useState(false);
   const [dragging, setDragging] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
-  const recorder = useRef<WavRecorder | null>(null);
   const logRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
@@ -187,10 +192,11 @@ export function Home({
     : t("home.newConversation");
 
   useEffect(() => {
-    recorder.current = new WavRecorder();
     void actions.loadVoice();
     inputRef.current?.focus();
-    return () => recorder.current?.cancel();
+    return () => {
+      if (voiceChat.getState().active) voiceChat.stop();
+    };
   }, []);
 
   useEffect(() => {
@@ -350,51 +356,66 @@ export function Home({
   };
 
   const toggleMic = async () => {
-    const device = recorder.current;
-    if (!device) return;
-    if (recording) {
-      setRecording(false);
-      setLevel(0);
-      try {
-        await actions.transcribeAndSend(await device.stop());
-      } catch (error) {
-        setMicError(String(error instanceof Error ? error.message : error));
-      }
+    if (voice.active) {
+      actions.stopVoice();
       return;
     }
     setMicError(null);
     setRequesting(true);
     try {
-      await Promise.race([
-        device.start(setLevel),
-        new Promise<void>((_, reject) =>
-          setTimeout(() => reject(new Error("microphone permission was not granted")), 10_000),
-        ),
-      ]);
-      setRecording(true);
-    } catch {
-      device.cancel();
-      setMicError(t("home.micError"));
+      await actions.startVoice({ handsFree: false });
+      const snapshot = voiceChat.getState();
+      if (snapshot.error) setMicError(snapshot.error);
     } finally {
       setRequesting(false);
     }
   };
 
-  const status = recording
-    ? t("simple.listening")
-    : requesting
-      ? t("simple.requesting")
-      : state.transcribing
-        ? t("simple.transcribing")
-        : state.isThinking
+  const toggleHandsFree = async () => {
+    if (voice.active && voice.handsFree) {
+      actions.stopVoice();
+      return;
+    }
+    setMicError(null);
+    setRequesting(true);
+    try {
+      await actions.startVoice({ handsFree: true });
+      const snapshot = voiceChat.getState();
+      if (snapshot.error) setMicError(snapshot.error);
+    } finally {
+      setRequesting(false);
+    }
+  };
+
+  const voiceStatus = (() => {
+    if (!voice.active) return "";
+    if (voice.phase === "connecting") {
+      if (voice.downloading) {
+        return t("voice.preparingModel").replace("{percent}", String(Math.round(voice.downloading.percent || 0)));
+      }
+      return t("voice.connecting");
+    }
+    if (voice.speaking || voice.phase === "speaking") return t("simple.speaking");
+    if (voice.phase === "hearing" && voice.partial) return voice.partial;
+    if (voice.phase === "listening") return handsFree ? t("voice.listeningHandsFree") : t("simple.listening");
+    if (voice.phase === "thinking" && !state.isThinking && !state.streaming) return t("simple.thinking");
+    return "";
+  })();
+
+  const status = requesting
+    ? t("simple.requesting")
+    : state.transcribing
+      ? t("simple.transcribing")
+      : voiceStatus ||
+        (state.isThinking
           ? state.phase
             ? phaseLabel(state.phase, t)
             : t("home.thinking")
           : state.voiceState === "speaking"
             ? t("simple.speaking")
-            : "";
+            : "");
 
-  const busyNow = busy || Boolean(stream);
+  const busyNow = busy || Boolean(stream) || voice.active;
 
   return (
     <>
@@ -442,6 +463,15 @@ export function Home({
           >
             <Icon name="activity" size={16} />
             {busy && <i className="live-dot" aria-hidden="true" />}
+          </button>
+          <button
+            className={`icon-btn ${voice.active ? "on" : ""}`}
+            onClick={() => setVoiceRoomOpen(true)}
+            title={t("voice.title")}
+            aria-label={t("voice.title")}
+          >
+            <Icon name="voice" size={16} />
+            {voice.active && <i className="live-dot" aria-hidden="true" />}
           </button>
           <button className="kbd" onClick={() => setPaletteOpen(true)} title={t("cmd.palette")}>
             {chord("K")}
@@ -758,12 +788,31 @@ export function Home({
               event.target.value = "";
             }}
           />
+          {voice.active && (
+            <div className={`voice-live ${voice.phase}`} role="status" aria-live="polite">
+              <span className="voice-live-bars" aria-hidden="true">
+                {[0, 1, 2, 3, 4].map((index) => (
+                  <i key={index} style={{ transform: `scaleY(${0.25 + Math.min(1, level * (1 + index * 0.3))})` }} />
+                ))}
+              </span>
+              <span className="voice-live-phase">{t(`voice.phase.${voice.phase}`)}</span>
+              <span className="voice-live-text">{voicePartial || voice.lastHeard || ""}</span>
+              {voice.speaking && (
+                <button className="voice-live-stop" onClick={() => actions.stopSpeaking()}>
+                  {t("voice.stopSpeaking")}
+                </button>
+              )}
+              <button className="voice-live-stop" onClick={() => actions.stopVoice()}>
+                {t("voice.end")}
+              </button>
+            </div>
+          )}
           <div className={`input-shell ${recording ? "listening" : ""}`}>
             <textarea
               ref={inputRef}
               rows={1}
               value={draft}
-              placeholder={t("home.placeholder")}
+              placeholder={recording ? voicePartial || t("simple.listening") : t("home.placeholder")}
               onChange={(event) => setDraft(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key === "Enter" && !event.shiftKey) {
@@ -772,7 +821,7 @@ export function Home({
                 }
               }}
             />
-            {recording && (
+            {recording && listening && (
               <div className="input-levels" aria-hidden="true">
                 {[0, 1, 2, 3, 4].map((index) => (
                   <i key={index} style={{ transform: `scaleY(${0.2 + Math.min(1, level * (1 + index * 0.3))})` }} />
@@ -794,10 +843,20 @@ export function Home({
                   className={`composer-tool mic ${recording ? "recording" : ""}`}
                   onClick={() => void toggleMic()}
                   disabled={state.transcribing || requesting}
-                  title={recording ? t("simple.stop") : t("simple.mic")}
-                  aria-label={recording ? t("simple.stop") : t("simple.mic")}
+                  title={recording ? t("voice.stopListening") : t("simple.mic")}
+                  aria-label={recording ? t("voice.stopListening") : t("simple.mic")}
                 >
                   {requesting ? <span className="spinner" /> : recording ? <span className="mic-square" /> : <Icon name="mic" size={17} />}
+                </button>
+                <button
+                  className={`composer-tool voice-mode ${handsFree ? "on" : ""}`}
+                  onClick={() => void toggleHandsFree()}
+                  title={handsFree ? t("voice.handsFreeOff") : t("voice.handsFreeOn")}
+                  aria-label={handsFree ? t("voice.handsFreeOff") : t("voice.handsFreeOn")}
+                  aria-pressed={handsFree}
+                  disabled={requesting}
+                >
+                  {requesting ? <span className="spinner" /> : <Icon name="voice" size={17} />}
                 </button>
                 <button
                   className={`composer-tool cursor ${cursorOn ? "on" : ""}`}
@@ -866,6 +925,8 @@ export function Home({
       <Portal>
         <WorkspacePicker open={workspaceOpen} onClose={() => setWorkspaceOpen(false)} />
       </Portal>
+
+      <Portal>{voiceRoomOpen && <VoiceRoom onClose={() => setVoiceRoomOpen(false)} />}</Portal>
 
       <Portal>
         <Palette

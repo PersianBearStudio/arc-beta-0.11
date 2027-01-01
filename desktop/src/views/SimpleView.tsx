@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Orb } from "../components/Orb";
 import { Icon } from "../components/ui";
 import { actions, useStore } from "../lib/store";
-import { WavRecorder } from "../lib/recorder";
+import { useVoiceChat, voiceChat } from "../lib/voice";
 import { makeT } from "../lib/i18n";
 
 const EXAMPLES: Record<"en" | "fa", string[]> = {
@@ -22,23 +22,25 @@ export function SimpleView({ onAdvanced }: { onAdvanced: () => void }) {
   const state = useStore();
   const t = makeT(state.lang);
   const [draft, setDraft] = useState("");
-  const [recording, setRecording] = useState(false);
   const [requesting, setRequesting] = useState(false);
-  const [level, setLevel] = useState(0);
   const [menu, setMenu] = useState(false);
   const [micError, setMicError] = useState<string | null>(null);
-  const recorder = useRef<WavRecorder | null>(null);
+  const voice = useVoiceChat();
+  const recording = voice.active;
+  const level = voice.level;
+  const handsFree = voice.active && voice.handsFree;
   const logRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
-  const busy = state.isThinking || state.transcribing;
+  const busy = state.isThinking || state.transcribing || voice.active;
   const sttReady = state.voiceDevices?.stt?.local || state.voiceDevices?.stt?.api;
 
   useEffect(() => {
-    recorder.current = new WavRecorder();
     void actions.loadVoice();
     inputRef.current?.focus();
-    return () => recorder.current?.cancel();
+    return () => {
+      if (voiceChat.getState().active) voiceChat.stop();
+    };
   }, []);
 
   useEffect(() => {
@@ -53,47 +55,38 @@ export function SimpleView({ onAdvanced }: { onAdvanced: () => void }) {
     void actions.send(text);
   };
 
-  const toggleMic = async () => {
-    const device = recorder.current;
-    if (!device) return;
-    if (recording) {
-      setRecording(false);
-      setLevel(0);
-      try {
-        const blob = await device.stop();
-        await actions.transcribeAndSend(blob);
-      } catch (error) {
-        setMicError(String(error instanceof Error ? error.message : error));
-      }
+  const toggleMic = async (handsFreeMode = false) => {
+    if (voice.active) {
+      actions.stopVoice();
       return;
     }
     setMicError(null);
     setRequesting(true);
     try {
-      // A permission prompt that is never answered must not look like a dead button.
-      await Promise.race([
-        device.start(setLevel),
-        new Promise<void>((_, reject) =>
-          setTimeout(() => reject(new Error("microphone permission was not granted")), 10_000),
-        ),
-      ]);
-      setRecording(true);
-    } catch (error) {
-      device.cancel();
-      setMicError(
-        state.lang === "fa"
-          ? "دسترسی به میکروفون ممکن نشد. در ویندوز → تنظیمات → حریم خصوصی → میکروفون اجازه بدهید، یا از جعبه متن استفاده کنید."
-          : "Could not open the microphone. Allow microphone access in Windows → Settings → Privacy → Microphone, or type instead.",
-      );
+      await actions.startVoice({ handsFree: handsFreeMode });
+      const snapshot = voiceChat.getState();
+      if (snapshot.error) setMicError(snapshot.error);
     } finally {
       setRequesting(false);
     }
   };
 
-  const statusLabel = recording
-    ? t("simple.listening")
-    : requesting
-      ? t("simple.requesting")
+  const statusLabel = requesting
+    ? t("simple.requesting")
+    : voice.active
+      ? voice.phase === "connecting"
+        ? voice.downloading
+          ? t("voice.preparingModel").replace("{percent}", String(Math.round(voice.downloading.percent || 0)))
+          : t("voice.connecting")
+        : voice.speaking || voice.phase === "speaking"
+          ? t("simple.speaking")
+          : voice.phase === "hearing" && voice.partial
+            ? voice.partial
+            : voice.phase === "thinking" && !state.isThinking
+              ? t("simple.thinking")
+              : handsFree
+                ? t("voice.listeningHandsFree")
+                : t("simple.listening")
       : state.transcribing
         ? t("simple.transcribing")
         : state.isThinking
@@ -102,8 +95,12 @@ export function SimpleView({ onAdvanced }: { onAdvanced: () => void }) {
             ? t("simple.speaking")
             : t("state.idle");
 
-  const orbState = recording
-    ? "listening"
+  const orbState = voice.active
+    ? voice.phase === "connecting" || voice.phase === "thinking"
+      ? "thinking"
+      : voice.phase === "speaking" || voice.speaking
+        ? "speaking"
+        : "listening"
     : requesting
       ? "thinking"
       : state.transcribing
@@ -172,7 +169,7 @@ export function SimpleView({ onAdvanced }: { onAdvanced: () => void }) {
       <div className="simple-orb">
         <Orb size={isEmpty ? 150 : 84} state={orbState} />
         <div className="simple-status">{statusLabel}</div>
-        {recording && (
+        {recording && (voice.phase === "listening" || voice.phase === "hearing") && (
           <div className="level-bars" aria-hidden="true">
             {[0, 1, 2, 3, 4, 5, 6].map((index) => (
               <i
@@ -238,10 +235,19 @@ export function SimpleView({ onAdvanced }: { onAdvanced: () => void }) {
           className={`mic-btn ${recording ? "recording" : ""}`}
           onClick={() => void toggleMic()}
           disabled={state.transcribing || requesting}
-          title={recording ? t("simple.stop") : t("simple.mic")}
-          aria-label={recording ? t("simple.stop") : t("simple.mic")}
+          title={recording ? t("voice.stopListening") : t("simple.mic")}
+          aria-label={recording ? t("voice.stopListening") : t("simple.mic")}
         >
           {requesting ? <span className="spinner" /> : recording ? <span className="mic-square" /> : <span className="mic-glyph">🎙</span>}
+        </button>
+        <button
+          className={`mic-btn voice-mode ${handsFree ? "recording" : ""}`}
+          onClick={() => void toggleMic(true)}
+          disabled={requesting}
+          title={handsFree ? t("voice.handsFreeOff") : t("voice.handsFreeOn")}
+          aria-label={handsFree ? t("voice.handsFreeOff") : t("voice.handsFreeOn")}
+        >
+          <span className="mic-glyph">🗣</span>
         </button>
         <textarea
           ref={inputRef}

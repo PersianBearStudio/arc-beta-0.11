@@ -56,24 +56,27 @@ Most "AI agents" stop at the chat box. A.R.C is built to **operate the computer*
 
 ### What is new in this build
 
+- **The agent loop now follows OpenCode — no more stalls on long or cut-off answers** — `arc-rs/src/agent.rs` and `llm.rs` were rebuilt around OpenCode's output-limit handling: a reply cut off by the output token limit is continued automatically (up to two continuations, then a clear `output-limit` error instead of an endless retry loop), truncated, incomplete or malformed tool calls are **rejected before execution** (the model gets its invalid input back with an excerpt and has to rewrite it), empty responses and `content_filter` refusals are handled explicitly, and the final step drops tool access so a turn always ends with an answer. Every call requests a model-fitted `max_tokens` (32 768 for Super VL / Qwen4 / Ultra, 16 384 for Lightning / Nano) instead of a fixed 4k, transient provider errors (408/409/425/429/5xx/529 and dropped streams) retry with exponential backoff and honour `Retry-After`, 400/422 responses halve `max_tokens` and retry, and the per-call timeout was raised to 900 s so one full 32k-token generation can finish. The repeat guard was fixed too — it now actually stops a model that keeps issuing the same call. Live proof: a 73 KB Persian landing page was written in a single `fs_write` call (it used to truncate at 4k tokens and loop on `content is required`), and an impossible 15 000-line write ends in bounded time with `output-limit: the response was still truncated after two output token limit continuations`.
+- **Voice chat — talk to A.R.C while it works** — on-device streaming speech recognition with [TinyASR](https://huggingface.co/TelegramMessenger/TinyASR) (Persian `fa` and English models download on demand into `data/models/tinyasr/`, nothing leaves the machine), automatic end-of-turn detection (the Persian model has no EOU head, so a 1 s silence plus commit closes the turn), neural Persian and English voices through Edge TTS (`fa-IR-DilaraNeural`, `fa-IR-FaridNeural`, `en-US-AvaNeural`, cached under `data/cache/tts/`), live partial transcripts, sentence-by-sentence streaming TTS, barge-in (talk over A.R.C and it stops to listen), hands-free continuous conversation, push-to-talk on the composer mic, and a full **voice room** drawer (orb, live meter, transcript, language and voice picker, capability badges, speak test, conversation log). Backed by `WS /ws/voice`, `POST /api/voice/transcribe`, `POST /api/voice/speak` and `GET /api/voice/status`.
+- **Default model is now a vision-capable all-rounder** — `nvidia/nemotron-3.5-super-vl-120b-a12b` (vision + deep thinking) leads every role in `config/arc.toml` — reasoning, coding, fast and vision — with `nvidia/nemotron-3-ultra-550b-a55b` second and `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` as the vision fallback. Measured live on the real 54-tool payload: 3.4 s end-to-end for a Persian chat with streamed reasoning, 2.2 s for a valid tool call, 73 KB written in one call.
 - **Linux is a first-class citizen** — the native Rust core now builds and runs on Linux and macOS: `shell_run` uses `bash` (falling back to `sh`), process tools use `ps` / `kill`, `app_launch` uses `xdg-open` (or `open` on macOS), clipboard uses `wl-copy` / `xclip` / `xsel` (or `pbcopy`), screen capture uses `gnome-screenshot` / `scrot` / `grim` / ImageMagick (or `screencapture`), browser discovery finds Chrome / Chromium / Edge on every OS, the system prompt reports the real OS and shell, and TLS is now rustls — so building on Linux needs no OpenSSL headers. `cargo check --target x86_64-unknown-linux-gnu` is clean and the binary is exercised on Ubuntu 24.04.
 - **Installers that feel like a product** — gradient banners, step-by-step progress, a prebuilt-core fallback when `cargo` is missing, Linux desktop-helper checks with per-distro hints, an optional `--systemd` user service, and POSIX scripts (`build-core.sh`, `start-server.sh`, `stop-server.sh`) that mirror the PowerShell ones.
 - **Prebuilt cores in the release** — `arc-core-windows-x64.exe` and `arc-core-linux-x64` sit next to the source archives and the install scripts on the [release page](https://github.com/PersianBearStudio/arc-beta-0.11/releases/tag/v1.0.0).
 - **The native Rust core** (`arc-rs/`, binary `arc-core.exe` on Windows, `arc-core` on Linux/macOS) — a complete replacement for the FastAPI runtime on the hot path:
-  - OpenAI-compatible SSE streaming client with reasoning extraction, tool-call deltas, automatic model fallback, 400-parameter adaptation and real timeouts (60 s headers · 50 s first token · 90 s idle · 300 s total).
+  - OpenAI-compatible SSE streaming client with reasoning extraction, tool-call deltas, automatic model fallback, 400-parameter adaptation, OpenCode-style output-limit continuation and retry/backoff with `Retry-After`, and real timeouts (60 s headers · 50 s first token · 90 s idle · 900 s total).
   - Native tool-calling agent loop with system prompt, history, repeat guard, approval gate, artifacts and a full mission trace.
   - SQLite store that now **creates the complete schema on a fresh install** (22 tables + FTS5), so a brand-new clone works out of the box.
   - Turns run detached from the HTTP request: a client timeout no longer kills the turn, and stale missions are marked failed on restart.
   - Access-token auth for tunnelled traffic (`?token=` → `arc_token` cookie) so the UI works behind a public link.
 - **Live thinking, everywhere** — the core sends `agent.status` events the moment anything changes, so the Thinking panel shows what the agent is doing *right now*: connecting to the model, sending the 54 tools, waiting for the first token (with a live wave, model chip, elapsed timer and progress pills), thinking as the reasoning streams, preparing a tool call, running a tool, writing the answer, or falling back to the next model — from the first moment of every new chat. Plus reasoning stream, tool-call previews (`task.updated` while the call is still being written), narration folding (`stream.reset`), live answer tokens, and the Thinking panel stays visible alongside the stream. After the turn the trace of the latest answer stays expanded in place.
 - **UI v3 — "Liquid Obsidian"** — Vazirmatn variable font bundled (no CDN), breathing Thinking panel, double-arc orb, sheen sweep while waiting, glowing live thought, step progress sweep, phase pills, avatar halo, streaming caret, plus `prefers-reduced-motion` support for every animation.
-- **Speed + accuracy routing** — after benchmarking all 33 models on the NVIDIA account, `nvidia/nemotron-3-ultra-550b-a55b` leads reasoning, coding and fast steps (quality 98, live reasoning, ~1.1 s replies) and `nvidia/nemotron-3.5-super-vl-120b-a12b` (vision + deep thinking) stays first in the vision role and second everywhere else; `qwen/qwen4-35b-a3b` and `nvidia/nemotron-3.5-lightning-30b-a3b` follow.
+- **Speed + accuracy routing** — after benchmarking all 33 models on the NVIDIA account, `nvidia/nemotron-3.5-super-vl-120b-a12b` (vision + deep thinking) leads every role — reasoning, coding, fast and vision — with `nvidia/nemotron-3-ultra-550b-a55b` (quality 98, live reasoning, ~1.1 s replies) second everywhere and `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` as the vision fallback; `qwen/qwen4-35b-a3b` and `nvidia/nemotron-3.5-lightning-30b-a3b` follow.
 - **Shell can never freeze a turn** — `shell_run` drains stdout/stderr with a deadline and kills the whole process tree on timeout, so a detached background child (like `cmd /c start …`) cannot hold the pipes open forever. Measured: the same command froze a turn for **18.7 minutes** before; now it returns in **1.4 s** and the turn finishes.
 - **Docs** — this bilingual README, a repaired `PROJECT_STATUS.md` / release notes (they had double-encoded Persian), and an architecture section for the Rust core.
 
 ### Measured on the real agent payload
 
-54 tool schemas + system prompt, NVIDIA NIM, `nemotron-3-ultra-550b-a55b`, `reasoning_effort: "high"`:
+54 tool schemas + system prompt, NVIDIA NIM, `reasoning_effort: "high"` (Ultra 550B rows are the text benchmark; the Super VL rows are the current default model):
 
 | Scenario | Result |
 | --- | --- |
@@ -83,6 +86,10 @@ Most "AI agents" stop at the chat box. A.R.C is built to **operate the computer*
 | Live reasoning streamed on every call | ✅ (visible in the Thinking panel from ~1.5 s) |
 | `nvidia/nemotron-3.5-super-vl-120b-a12b` fallback (vision + deep thinking) | 3.9 – 7.4 s per reply, GPQA-Diamond 89.5 |
 | `shell_run` with a detached background child | **1.4 s** (was 18.7 minutes) |
+| Default `nemotron-3.5-super-vl-120b-a12b` — Persian chat, end-to-end (live reasoning + answer streamed) | **3.4 s** |
+| Default model — tool call (`system_info`) with valid arguments | **2.2 s** |
+| One `fs_write` of a 73 KB Persian landing page (32 768-token budget) | **305.8 s**, file complete, turn finished |
+| Impossible 15 000-line write | bounded: `output-limit` after 2 continuations, no loop |
 
 > All 33 models on the NVIDIA account were benchmarked live. The strongest on paper — Kimi K3.1 Pro (1M context, 3T-class multimodal, Terminal-Bench 4.0 65.7%) — never sent a token in 200 s; Step-5-Preview also timed out, GLM-5.3 Flash needs ~30 s before headers, Laguna XS 2.1 took 240 s for a small function that still failed (removed from the table; Super VL took its slot), Gemma 3 and Cosmos Reason 2 return 404, Ising Calibration is degraded. Ultra 550B was the fastest model that still thinks out loud.
 
@@ -139,10 +146,11 @@ flowchart LR
 | `config.rs` | `config/arc.toml` + `config/arc.local.toml` + `.env`; routing, security policy, provider rows |
 | `db.rs` | rusqlite store: sessions, messages, missions, tool_calls, artifacts, notes (+FTS5), notifications, approvals — full schema on open |
 | `bus.rs` | broadcast event bus with a replay ring for WebSocket reconnects |
-| `llm.rs` | SSE client: `reasoning_content`, tool-call deltas, fallback chain, parameter adaptation, timeouts |
+| `llm.rs` | SSE client: `reasoning_content`, tool-call deltas, fallback chain, parameter adaptation, output-limit continuation, retries with backoff, timeouts |
 | `agent.rs` | the tool-calling loop: prompt, history, live events, approvals, repeat guard, trace |
 | `approvals.rs` | approval broker (`approval.requested` / `approval.decided`) |
-| `server.rs` | router: `/api/*`, `/ws`, `/ui`, access-token middleware |
+| `server.rs` | router: `/api/*`, `/ws`, `/ws/voice`, `/ui`, access-token middleware |
+| `voice.rs` | TinyASR streaming speech recognition (`/ws/voice`, `/api/voice/transcribe`), Edge TTS (`/api/voice/speak`) with cache and voice picker |
 | `tools/` | `fs`, `shell`, `web`, `browser` (CDP), `vision`, `misc` (git, tests, memory, system) |
 
 Events emitted during one turn: `turn.started` → `phase.changed` → `reasoning` → `token` →
@@ -385,7 +393,8 @@ arc-rs/              Native Rust core — the default agent runtime
   src/main.rs          serve / chat entry point
   src/agent.rs         tool-calling loop, live events, trace
   src/llm.rs           SSE client, reasoning + tool deltas, fallbacks
-  src/server.rs        axum router (/api, /ws, /ui) + auth
+  src/server.rs        axum router (/api, /ws, /ws/voice, /ui) + auth
+  src/voice.rs         TinyASR streaming STT + Edge TTS + voice status
   src/tools/           fs, shell, web, browser (CDP), vision, misc
 desktop/             React 18 + TypeScript + Vite UI and Tauri 2 shell
   src/components/      Thinking, Trace, Sidebar, WorkspacePicker, …
@@ -426,24 +435,27 @@ Proprietary — distributed for evaluation. The owner may relicense. See the pro
 
 ### در این نسخه چه چیزهایی تازه است؟
 
+- **حلقه‌ی ایجنت حالا مثل OpenCode است — دیگر روی جواب‌های طولانی یا نیمه‌کاره گیر نمی‌کند** — `arc-rs/src/agent.rs` و `llm.rs` دور منطق output-limit اوپن‌کد بازنویسی شدند: جوابی که به سقف توکن خروجی می‌خورد به‌جای خطا خودکار ادامه پیدا می‌کند (حداکثر دو بار ادامه، بعد از آن خطای شفاف `output-limit` به‌جای حلقه‌ی بی‌پایان)، tool-callهای ناقص، بریده یا بدفرم **قبل از اجرا رد می‌شوند** (ورودی نامعتبر با یک بریده‌متن به مدل برمی‌گردد تا دوباره بنویسد)، جواب خالی و `content_filter` صریحاً مدیریت می‌شوند و در گام آخر ابزارها برداشته می‌شوند تا نوبت همیشه با یک جواب تمام شود. هر فراخوانی `max_tokens` متناسب با مدل می‌فرستد (۳۲٬۷۶۸ برای Super VL / Qwen4 / Ultra و ۱۶٬۳۸۴ برای Lightning / Nano) به‌جای ۴k ثابت؛ خطاهای موقت provider (408/409/425/429/5xx/529 و استریم قطع‌شده) با backoff نمایی و احترام به `Retry-After` دوباره تلاش می‌شوند، پاسخ‌های 400/422 مقدار `max_tokens` را نصف و دوباره تلاش می‌کنند و timeout هر فراخوانی به ۹۰۰ ثانیه رسید تا یک تولید کامل ۳۲k توکنی جا شود. محافظ تکرار هم درست شد و حالا واقعاً مدلی را که یک فراخوانی را تکرار می‌کند متوقف می‌کند. اثبات زنده: یک لندینگ پیج ۷۳ کیلوبایتی فارسی در یک فراخوانی `fs_write` نوشته شد (قبلاً در ۴k توکن بریده می‌شد و روی `content is required` حلقه می‌زد) و یک درخواست غیرممکن ۱۵٬۰۰۰ خطی در زمان محدود با خطای `output-limit: the response was still truncated after two output token limit continuations` تمام می‌شود.
+- **ویس‌چت — در حین کار با A.R.C حرف بزنید** — تشخیص گفتار استریم روی خود دستگاه با [TinyASR](https://huggingface.co/TelegramMessenger/TinyASR) (مدل فارسی `fa` و انگلیسی در صورت نیاز در `data/models/tinyasr/` دانلود می‌شوند و هیچ صدایی از دستگاه بیرون نمی‌رود)، تشخیص خودکار پایان نوبت (مدل فارسی هد EOU ندارد، پس ۱ ثانیه سکوت + commit نوبت را می‌بندد)، صداهای عصبی فارسی و انگلیسی با Edge TTS (`fa-IR-DilaraNeural`، `fa-IR-FaridNeural`، `en-US-AvaNeural` با کش در `data/cache/tts/`)، متن زنده‌ی جزئی، پخش جمله‌به‌جمله‌ی TTS هم‌زمان با استریم جواب، قطع با حرف زدن (barge-in: روی حرف A.R.C حرف بزنید تا ساکت شود و گوش کند)، گفتگوی پیوسته‌ی دست‌آزاد، push-to-talk روی میکروفن کامپوزر و یک کشوی کامل **اتاق صدا** (orb، نوار سطح صدا، متن زنده، انتخاب زبان و گوینده، نشان‌های قابلیت، تست صدا و تاریخچه‌ی گفتگو). پشت صحنه: `WS /ws/voice`، `POST /api/voice/transcribe`، `POST /api/voice/speak` و `GET /api/voice/status`.
+- **مدل پیش‌فرض حالا یک همه‌کاره‌ی بیناست** — `nvidia/nemotron-3.5-super-vl-120b-a12b` (بینایی + استدلال عمیق) در `config/arc.toml` رهبر همه‌ی نقش‌هاست — استدلال، کدنویسی، سریع و بینایی — با `nvidia/nemotron-3-ultra-550b-a55b` به‌عنوان دوم و `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` به‌عنوان پشتیبان بینایی. اندازه‌گیری زنده روی همان payload ۵۴ ابزاری: ۳٫۴ ثانیه برای یک چت فارسی با استدلال استریم‌شده، ۲٫۲ ثانیه برای یک tool-call معتبر و نوشتن ۷۳ کیلوبایت در یک فراخوانی.
 - **لینوکس حالا شهروند درجه‌یک است** — هسته‌ی بومی Rust روی لینوکس و مک هم build و اجرا می‌شود: `shell_run` از `bash` (و در نبودش `sh`) استفاده می‌کند، ابزارهای پردازه با `ps` / `kill`، باز کردن با `xdg-open` (یا `open` روی مک)، کلیپ‌بورد با `wl-copy` / `xclip` / `xsel` (یا `pbcopy`)، اسکرین‌شات با `gnome-screenshot` / `scrot` / `grim` / ImageMagick (یا `screencapture`)، پیدا کردن مرورگر Chrome / Chromium / Edge روی هر سیستم‌عامل، پرامپت سیستم سیستم‌عامل و شل واقعی را گزارش می‌کند و TLS حالا rustls است — پس برای build روی لینوکس به هدرهای OpenSSL نیازی نیست. `cargo check --target x86_64-unknown-linux-gnu` بدون خطاست و باینری روی Ubuntu 24.04 تست شده.
 - **نصب‌کننده‌هایی که حس یک محصول را دارند** — بنر گرادیانی، پیشرفت قدم‌به‌قدم، دانلود هسته‌ی آماده وقتی `cargo` نباشد، بررسی ابزارهای میزبان لینوکس با راهنمای هر توزیع، سرویس اختیاری systemd با `--systemd` و اسکریپت‌های POSIX (`build-core.sh`، `start-server.sh`، `stop-server.sh`) که آینه‌ی نسخه‌های PowerShell هستند.
 - **هسته‌های آماده در ریلیز** — `arc-core-windows-x64.exe` و `arc-core-linux-x64` کنار آرشیوهای سورس و اسکریپت‌های نصب در [صفحه‌ی ریلیز](https://github.com/PersianBearStudio/arc-beta-0.11/releases/tag/v1.0.0) قرار دارند.
 - **هسته‌ی بومی Rust** (`arc-rs/`، خروجی `arc-core.exe` در ویندوز و `arc-core` در لینوکس/مک) — جایگزین کامل FastAPI در مسیر اصلی:
-  - کلاینت استریم SSE سازگار با OpenAI با استخراج reasoning، دلتای tool-call، افت‌ادن خودکار به مدل بعدی، سازگارشدن با خطاهای ۴۰۰ و timeout واقعی (۶۰ ثانیه هدر · ۵۰ ثانیه اولین توکن · ۹۰ ثانیه سکوت · ۳۰۰ ثانیه کل).
+  - کلاینت استریم SSE سازگار با OpenAI با استخراج reasoning، دلتای tool-call، افت‌ادن خودکار به مدل بعدی، سازگارشدن با خطاهای ۴۰۰، ادامه‌ی خودکار پس از سقف توکن خروجی و retry/backoff با `Retry-After` (سبک OpenCode) و timeout واقعی (۶۰ ثانیه هدر · ۵۰ ثانیه اولین توکن · ۹۰ ثانیه سکوت · ۹۰۰ ثانیه کل).
   - حلقه‌ی native tool-calling با پرامپت سیستم، تاریخچه، محافظ تکرار، دروازه‌ی تأیید، artifact و trace کامل ماموریت.
   - انبار SQLite که حالا **روی نصب تازه هم کل اسکیما را می‌سازد** (۲۲ جدول + FTS5)، پس یک کلون تازه از همان اول کار می‌کند.
   - نوبت‌ها از درخواست HTTP جدا شدند: timeout کلاینت دیگر نوبت را نمی‌کشد و ماموریت‌های نیمه‌کاره در ری‌استارت «failed» علامت می‌خورند.
   - احراز هویت با توکن برای ترافیک تونل‌شده (`?token=` ← کوکی `arc_token`) تا UI از پشت لینک عمومی هم کار کند.
 - **فکر کردن زنده، همه‌جا** — هسته از همان لحظه‌ی ارسال رویدادهای `agent.status` را می‌فرستد، پس پنل Thinking نشان می‌دهد عامل *همین حالا* چه کار می‌کند: اتصال به مدل، ارسال ۵۴ ابزار، انتظار اولین توکن (با موج زنده، چیپ مدل، شمارنده‌ی زمان و مراحل پیشرفت)، اندیشیدن همراه با استریم reasoning، آماده‌سازی ابزار، اجرای ابزار، نوشتن پاسخ یا رفتن به مدل بعدی — برای هر چت جدید از اولین لحظه. به‌علاوه استریم reasoning، پیش‌نمایش تصمیم ابزار (`task.updated` وقتی مدل هنوز دارد آرگومان‌ها را می‌نویسد)، جمع‌شدن جمله‌های میانی در جریان فکر (`stream.reset`)، استریم توکن‌های جواب، و ماندن پنل Thinking کنار متن استریم. بعد از پایان هم trace آخرین جواب باز و سر جایش می‌ماند.
 - **رابط کاربری v3 — «Liquid Obsidian»** — فونت وزیرمتن bundle شد (بدون CDN)، پنل Thinking نفس می‌کشد، orb دوکمانه، نوار نور در حالت انتظار، فکر زنده‌ی درخشان، خط جاروب روی step در حال اجرا، قرص فازها، هاله‌ی آواتار، کرسر درخشان استریم، و پشتیبانی از `prefers-reduced-motion` برای همه‌ی انیمیشن‌ها.
-- **مسیریابی سریع + دقیق** — بعد از سنجیدن هر ۳۳ مدل اکانت NVIDIA، حالا `nvidia/nemotron-3-ultra-550b-a55b` رهبر استدلال، کدنویسی و گام‌های سریع است (کیفیت ۹۸، استدلال زنده، جواب ~۱٫۱ ثانیه‌ای) و `nvidia/nemotron-3.5-super-vl-120b-a12b` (بینایی + استدلال عمیق) در نقش بینایی اول و در بقیه نقش‌ها دوم می‌ماند؛ `qwen/qwen4-35b-a3b` و `nvidia/nemotron-3.5-lightning-30b-a3b` پشت سرشان هستند.
+- **مسیریابی سریع + دقیق** — بعد از سنجیدن هر ۳۳ مدل اکانت NVIDIA، حالا `nvidia/nemotron-3.5-super-vl-120b-a12b` (بینایی + استدلال عمیق) رهبر همه‌ی نقش‌هاست — استدلال، کدنویسی، سریع و بینایی — و `nvidia/nemotron-3-ultra-550b-a55b` (کیفیت ۹۸، استدلال زنده، جواب ~۱٫۱ ثانیه‌ای) در همه‌ی نقش‌ها دوم است؛ `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` پشتیبان بینایی است و `qwen/qwen4-35b-a3b` و `nvidia/nemotron-3.5-lightning-30b-a3b` پشت سرشان هستند.
 - **شل دیگر هیچ نوبتی را قفل نمی‌کند** — `shell_run` خروجی را با مهلت می‌خواند و در timeout کل درخت پردازه را می‌کشد، پس فرزند پس‌زمینه‌ای مثل `cmd /c start …` نمی‌تواند لوله‌ها را باز نگه دارد و نوبت را بی‌نهایت معلق کند. اندازه‌گیری: همین دستور قبلاً یک نوبت را **۱۸٫۷ دقیقه** قفل کرده بود؛ حالا در **۱٫۴ ثانیه** برمی‌گردد و نوبت تمام می‌شود.
 - **مستندات** — همین README دوزبانه، اصلاح کدگذاری `PROJECT_STATUS.md` و یادداشت انتشار (فارسی‌شان دوبار encode شده بود) و بخش معماری هسته‌ی Rust.
 
 ### اندازه‌گیری روی payload واقعی ایجنت
 
-۵۴ ابزار + پرامپت سیستم، NVIDIA NIM، مدل `nemotron-3-ultra-550b-a55b`، با `reasoning_effort: "high"`:
+۵۴ ابزار + پرامپت سیستم، NVIDIA NIM، با `reasoning_effort: "high"` (ردیف‌های Ultra 550B بنچمارک متنی هستند؛ ردیف‌های Super VL مدل پیش‌فرض فعلی‌اند):
 
 | سناریو | نتیجه |
 | --- | --- |
@@ -453,6 +465,10 @@ Proprietary — distributed for evaluation. The owner may relicense. See the pro
 | استریم زنده‌ی فکر در هر فراخوانی | ✅ (از حدود ثانیه‌ی ۱٫۵ در پنل Thinking) |
 | پشتیبان `nvidia/nemotron-3.5-super-vl-120b-a12b` (بینایی + استدلال عمیق) | ۳٫۹ تا ۷٫۴ ثانیه هر جواب، GPQA-Diamond ۸۹٫۵ |
 | `shell_run` با فرزند پس‌زمینه‌ی جداشده | **۱٫۴ ثانیه** (قبلاً ۱۸٫۷ دقیقه) |
+| مدل پیش‌فرض `nemotron-3.5-super-vl-120b-a12b` — چت فارسی از اول تا آخر (استریم زنده‌ی فکر + جواب) | **۳٫۴ ثانیه** |
+| مدل پیش‌فرض — صدا زدن ابزار (`system_info`) با آرگومان معتبر | **۲٫۲ ثانیه** |
+| یک `fs_write` برای لندینگ پیج ۷۳ کیلوبایتی فارسی (بودجه‌ی ۳۲٬۷۶۸ توکن) | **۳۰۵٫۸ ثانیه**، فایل کامل، نوبت تمام |
+| درخواست غیرممکن ۱۵٬۰۰۰ خطی | محدود: `output-limit` بعد از ۲ ادامه، بدون حلقه |
 
 > هر ۳۳ مدل اکانت NVIDIA زنده سنجیده شدند. قوی‌ترین روی کاغذ — Kimi K3.1 Pro (کانتکست ۱M، چندوجهی ۳T-class، Terminal-Bench 4.0 برابر ۶۵٫۷٪) — در ۲۰۰ ثانیه حتی یک توکن هم نفرستاد؛ Step-5-Preview هم timeout خورد، GLM-5.3 Flash قبل از هدرها ~۳۰ ثانیه می‌خواهد، Laguna XS 2.1 برای یک تابع کوچک ۲۴۰ ثانیه گرفت و باز هم درست نبود (از جدول حذف شد و سوپر VL جایش را گرفت)، Gemma 3 و Cosmos Reason 2 خطای ۴۰۴ می‌دهند و Ising Calibration degraded است. Ultra 550B سریع‌ترین مدلی بود که هنوز بلند فکر می‌کند.
 
@@ -509,10 +525,11 @@ flowchart LR
 | `config.rs` | خواندن `config/arc.toml` + `config/arc.local.toml` + `.env`؛ مسیریابی، سیاست امنیتی، ردیف‌های provider |
 | `db.rs` | انبار rusqlite: گفتگوها، پیام‌ها، ماموریت‌ها، tool_callها، artifactها، یادداشت‌ها (+FTS5)، اعلان‌ها، تأییدها — ساخت کامل اسکیما در open |
 | `bus.rs` | گذرگاه رویداد broadcast با حلقه‌ی replay برای اتصال دوباره‌ی WebSocket |
-| `llm.rs` | کلاینت SSE: `reasoning_content`، دلتای tool-call، زنجیره‌ی جایگزین، سازگاری پارامترها، timeoutها |
+| `llm.rs` | کلاینت SSE: `reasoning_content`، دلتای tool-call، زنجیره‌ی جایگزین، سازگاری پارامترها، ادامه پس از سقف خروجی، تلاش دوباره با backoff، timeoutها |
 | `agent.rs` | حلقه‌ی tool-calling: پرامپت، تاریخچه، رویدادهای زنده، تأییدها، محافظ تکرار، trace |
 | `approvals.rs` | کارگزار تأیید (`approval.requested` / `approval.decided`) |
-| `server.rs` | روتر: `/api/*`، `/ws`، `/ui`، میان‌افزار توکن دسترسی |
+| `server.rs` | روتر: `/api/*`، `/ws`، `/ws/voice`، `/ui`، میان‌افزار توکن دسترسی |
+| `voice.rs` | تشخیص گفتار استریم TinyASR (`/ws/voice`، `/api/voice/transcribe`)، Edge TTS (`/api/voice/speak`) با کش و انتخاب گوینده |
 | `tools/` | `fs`، `shell`، `web`، `browser` (CDP)، `vision`، `misc` (گیت، تست، حافظه، سیستم) |
 
 رویدادهای یک نوبت: `turn.started` ← `phase.changed` ← `reasoning` ← `token` ←
@@ -749,7 +766,8 @@ arc-rs/              هسته‌ی بومی Rust — موتور پیش‌فرض 
   src/main.rs          نقطه‌ی ورود serve / chat
   src/agent.rs         حلقه‌ی tool-calling، رویدادهای زنده، trace
   src/llm.rs           کلاینت SSE، reasoning و دلتای ابزار، جایگزین‌ها
-  src/server.rs        روتر axum (/api، /ws، /ui) + احراز هویت
+  src/server.rs        روتر axum (/api، /ws، /ws/voice، /ui) + احراز هویت
+  src/voice.rs         STT استریم TinyASR + Edge TTS + وضعیت صدا
   src/tools/           fs، shell، web، browser (CDP)، vision، misc
 desktop/             رابط React 18 + TypeScript + Vite و پوسته‌ی Tauri 2
   src/components/      Thinking، Trace، Sidebar، WorkspacePicker، …
