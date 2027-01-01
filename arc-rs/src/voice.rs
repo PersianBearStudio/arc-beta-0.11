@@ -34,19 +34,24 @@ pub struct TtsVoice {
     pub label: &'static str,
     pub lang: &'static str,
     pub gender: &'static str,
-    /// Speaker index inside the unified tiny-ava v2 model.
+    /// Speaker index inside the unified tiny-ava v2 model (unused by Piper).
     pub voice_index: i64,
     /// Short description shown under the voice name in the picker.
     pub style: &'static str,
+    /// Synthesis engine: `piper` (Persian male voice) or `tiny-ava`.
+    pub engine: &'static str,
+    pub size_mb: u32,
 }
 
-/// One voice of each language from the tiny-ava v2 model: Arash (Persian
-/// male, speaker 1 of the unified model) and Maya (English). One 34.4 MB model
-/// holds both; it downloads on first use (~46 MB with the G2P files).
+/// The best voice of each language: Arash (Persian male from Piper, phonemized
+/// by eSpeak NG) and Maya (English from tiny-ava v2).
 pub const TTS_VOICES: &[TtsVoice] = &[
-    TtsVoice { id: "fa-arash", label: "آرش", lang: "fa", gender: "Male", voice_index: 1, style: "male" },
-    TtsVoice { id: "en-maya", label: "Maya", lang: "en", gender: "Female", voice_index: 3, style: "english" },
+    TtsVoice { id: "fa-arash", label: "آرش", lang: "fa", gender: "Male", voice_index: 0, style: "male", engine: "piper", size_mb: PIPER_MODEL_MB },
+    TtsVoice { id: "en-maya", label: "Maya", lang: "en", gender: "Female", voice_index: 3, style: "english", engine: "tiny-ava", size_mb: TTS_MODEL_MB },
 ];
+
+pub const PIPER_MODEL_MB: u32 = 64;
+pub const PIPER_BASE: &str = "https://huggingface.co/rhasspy/piper-voices/resolve/main/fa/fa_IR/ganji/medium/";
 
 pub struct ModelFile {
     pub key: &'static str,
@@ -546,6 +551,13 @@ fn file_ready(path: &Path, min_bytes: u64) -> bool {
     std::fs::metadata(path).map(|meta| meta.len() >= min_bytes).unwrap_or(false)
 }
 
+fn piper_ready(dir: &Path) -> bool {
+    file_ready(&dir.join(crate::piper::MODEL_FILE), 30 * 1024 * 1024)
+        && std::fs::metadata(dir.join(crate::piper::CONFIG_FILE))
+            .map(|meta| meta.len() > 200)
+            .unwrap_or(false)
+}
+
 // ---------------------------------------------------------------------------
 // Engine
 // ---------------------------------------------------------------------------
@@ -553,6 +565,8 @@ fn file_ready(path: &Path, min_bytes: u64) -> bool {
 pub struct VoiceEngine {
     dir: PathBuf,
     tts_dir: PathBuf,
+    piper_dir: PathBuf,
+    espeak_dir: PathBuf,
     cache_dir: PathBuf,
     bus: Arc<EventBus>,
     http: reqwest::Client,
@@ -560,6 +574,8 @@ pub struct VoiceEngine {
     models: AsyncMutex<HashMap<String, Arc<tinyasr::Models>>>,
     tts: AsyncMutex<Option<Arc<Mutex<crate::tiny_ava::TinyAva>>>>,
     tts_lock: AsyncMutex<()>,
+    piper: AsyncMutex<Option<Arc<Mutex<crate::piper::Piper>>>>,
+    piper_lock: AsyncMutex<()>,
     progress: Mutex<HashMap<String, Value>>,
 }
 
@@ -575,6 +591,8 @@ impl VoiceEngine {
         Self {
             dir: data.join("models").join("tinyasr"),
             tts_dir: data.join("models").join("tiny-ava"),
+            piper_dir: data.join("models").join("piper"),
+            espeak_dir: data.join("cache").join("espeak-ng-data"),
             cache_dir: data.join("cache").join("tts"),
             bus,
             http,
@@ -582,6 +600,8 @@ impl VoiceEngine {
             models: AsyncMutex::new(HashMap::new()),
             tts: AsyncMutex::new(None),
             tts_lock: AsyncMutex::new(()),
+            piper: AsyncMutex::new(None),
+            piper_lock: AsyncMutex::new(()),
             progress: Mutex::new(HashMap::new()),
         }
     }
@@ -753,17 +773,24 @@ impl VoiceEngine {
             .collect();
         let any_ready = vad_ready && languages.iter().any(|l| l["ready"] == true);
         let tts_loaded = self.tts.lock().await.is_some();
+        let piper_loaded = self.piper.lock().await.is_some();
         let tts_downloaded = crate::tiny_ava::MODEL_FILES.iter().all(|(local, _, _, mb)| {
             file_ready(&self.tts_dir.join(local), (*mb as u64) * 512 * 1024)
         });
+        let piper_downloaded = piper_ready(&self.piper_dir);
         let voices: Vec<Value> = TTS_VOICES
             .iter()
             .map(|voice| {
+                let (downloaded, loaded) = if voice.engine == "piper" {
+                    (piper_downloaded, piper_loaded)
+                } else {
+                    (tts_downloaded, tts_loaded)
+                };
                 json!({
                     "id": voice.id, "name": voice.id, "label": voice.label, "lang": voice.lang,
                     "gender": voice.gender, "quality": if voice.style == "male" || voice.style == "studio" { "high" } else { "medium" },
-                    "style": voice.style, "size_mb": TTS_MODEL_MB,
-                    "local": true, "downloaded": tts_downloaded, "loaded": tts_loaded,
+                    "style": voice.style, "engine": voice.engine, "size_mb": voice.size_mb,
+                    "local": true, "downloaded": downloaded, "loaded": loaded,
                 })
             })
             .collect();
@@ -895,14 +922,61 @@ impl VoiceEngine {
         Ok(entry)
     }
 
+    /// Download the Piper model files (once) and load the Persian male voice.
+    pub async fn ensure_piper(&self) -> Result<Arc<Mutex<crate::piper::Piper>>, String> {
+        if let Some(existing) = self.piper.lock().await.clone() {
+            return Ok(existing);
+        }
+        let _guard = self.piper_lock.lock().await;
+        if let Some(existing) = self.piper.lock().await.clone() {
+            return Ok(existing);
+        }
+        let _ = tokio::fs::create_dir_all(&self.piper_dir).await;
+        let meta = json!({ "key": "tts:piper-fa", "kind": "tts", "voice": "fa-arash", "lang": "fa" });
+        let onnx = self.piper_dir.join(crate::piper::MODEL_FILE);
+        if !file_ready(&onnx, 30 * 1024 * 1024) {
+            let url = format!("{PIPER_BASE}{}", crate::piper::MODEL_FILE);
+            self.download_file(&url, &onnx, PIPER_MODEL_MB, &meta).await?;
+        }
+        let config = self.piper_dir.join(crate::piper::CONFIG_FILE);
+        let config_ok = std::fs::metadata(&config).map(|meta| meta.len() > 200).unwrap_or(false);
+        if !config_ok {
+            let url = format!("{PIPER_BASE}{}", crate::piper::CONFIG_FILE);
+            self.download_file(&url, &config, 1, &meta).await?;
+        }
+        let dir = self.piper_dir.clone();
+        let data_dir = self.espeak_dir.clone();
+        let loaded = tokio::task::spawn_blocking(move || crate::piper::Piper::load(&dir, &data_dir))
+            .await
+            .map_err(|error| format!("voice load task failed: {error}"))?;
+        let engine = match loaded {
+            Ok(engine) => engine,
+            Err(error) => {
+                let _ = tokio::fs::remove_file(&onnx).await;
+                return Err(error);
+            }
+        };
+        let entry = Arc::new(Mutex::new(engine));
+        *self.piper.lock().await = Some(entry.clone());
+        println!("[voice] piper Persian voice ready ({})", self.piper_dir.display());
+        self.emit_progress(json!({
+            "phase": "ready", "key": "tts:piper-fa", "kind": "tts", "voice": "fa-arash", "lang": "fa",
+        }));
+        Ok(entry)
+    }
+
     /// Download and load the voice model ahead of time (called when the user picks a voice).
     pub async fn prepare_voice(&self, voice: Option<&str>, lang: Option<&str>) -> Result<Value, String> {
         let code = normalize_lang(lang.unwrap_or("")).unwrap_or("fa");
         let voice = resolve_voice(voice, code);
-        self.ensure_tts().await?;
+        if voice.engine == "piper" {
+            self.ensure_piper().await?;
+        } else {
+            self.ensure_tts().await?;
+        }
         Ok(json!({
             "voice": voice.id, "label": voice.label, "lang": voice.lang,
-            "ready": true, "local": true, "engine": "tiny-ava",
+            "ready": true, "local": true, "engine": voice.engine,
         }))
     }
 
@@ -930,7 +1004,7 @@ impl VoiceEngine {
         if spoken_text.is_empty() {
             return Err("there is nothing to speak in that text".into());
         }
-        let key = format!("{}|{}|{}", voice.id, speed_percent, spoken_text);
+        let key = format!("{}:{}|{}|{}", voice.id, voice.engine, speed_percent, spoken_text);
         let cache_path = self
             .cache_dir
             .join(format!("{:016x}.wav", fnv1a64(key.as_bytes())));
@@ -943,19 +1017,34 @@ impl VoiceEngine {
                 });
             }
         }
-        let engine = self.ensure_tts().await?;
         let spoken_owned = spoken_text.clone();
-        let voice_index = voice.voice_index;
-        let samples = tokio::task::spawn_blocking(move || -> Result<Vec<f32>, String> {
-            let mut guard = engine.lock().map_err(|_| "the voice engine lock was poisoned".to_string())?;
-            guard.synthesize(&spoken_owned, voice_index, speed)
-        })
-        .await
-        .map_err(|error| format!("tts task failed: {error}"))??;
-        let sample_rate = crate::tiny_ava::SAMPLE_RATE;
+        let (samples, sample_rate) = if voice.engine == "piper" {
+            let engine = self.ensure_piper().await?;
+            let rate = engine
+                .lock()
+                .map_err(|_| "the voice engine lock was poisoned".to_string())?
+                .sample_rate();
+            let samples = tokio::task::spawn_blocking(move || -> Result<Vec<f32>, String> {
+                let mut guard = engine.lock().map_err(|_| "the voice engine lock was poisoned".to_string())?;
+                guard.synthesize(&spoken_owned, speed)
+            })
+            .await
+            .map_err(|error| format!("tts task failed: {error}"))??;
+            (samples, rate)
+        } else {
+            let engine = self.ensure_tts().await?;
+            let voice_index = voice.voice_index;
+            let samples = tokio::task::spawn_blocking(move || -> Result<Vec<f32>, String> {
+                let mut guard = engine.lock().map_err(|_| "the voice engine lock was poisoned".to_string())?;
+                guard.synthesize(&spoken_owned, voice_index, speed)
+            })
+            .await
+            .map_err(|error| format!("tts task failed: {error}"))??;
+            (samples, crate::tiny_ava::SAMPLE_RATE)
+        };
         let pcm = post_process(&samples);
         if pcm.is_empty() {
-            return Err("tiny-ava returned no audio".into());
+            return Err("the voice engine returned no audio".into());
         }
         let wav_bytes = encode_wav(&pcm, sample_rate);
         let _ = tokio::fs::create_dir_all(&self.cache_dir).await;
@@ -1295,7 +1384,7 @@ mod tests {
         // Retired voice ids fall back to the voice of that language.
         assert_eq!(resolve_voice(Some("fa-parisa"), "fa").id, "fa-arash");
         assert_eq!(resolve_voice(Some("fa-mana"), "fa").id, "fa-arash");
-        assert_eq!(resolve_voice(None, "fa").voice_index, 1);
+        assert_eq!(resolve_voice(None, "fa").engine, "piper");
         assert_eq!(resolve_voice(None, "fa").gender, "Male");
         assert_eq!(resolve_voice(None, "en").voice_index, 3);
     }

@@ -284,6 +284,8 @@ export interface TraceStep {
   error?: string | null;
   duration_ms?: number;
   attempts?: number;
+  /** Raw tool arguments streamed live while the model is still writing them. */
+  stream?: string;
   artifacts?: Array<{ id?: string; kind: string; label: string; path: string }>;
 }
 

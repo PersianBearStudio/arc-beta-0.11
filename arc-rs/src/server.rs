@@ -123,6 +123,10 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/api/notifications/{notification_id}/read", post(read_notification))
         .route("/api/notifications/{notification_id}", delete(delete_notification))
         .route("/api/cursor", get(cursor_status))
+        .route("/api/cursor/toggle", post(cursor_toggle))
+        .route("/api/cursor/demo", post(cursor_demo))
+        .route("/api/cursor/point", post(cursor_point))
+        .route("/api/cursor/wiggle", post(cursor_wiggle))
         .route("/api/voice/status", get(voice_status))
         .route("/api/voice/devices", get(voice_devices))
         .route("/api/voice/transcribe", post(voice_transcribe))
@@ -237,7 +241,7 @@ async fn status(State(state): State<Arc<AppState>>) -> Response {
             "approval_threshold": settings.approval_threshold,
             "pending_approvals": state.approvals.pending_list().len(),
         },
-        "cursor": { "enabled": settings.cursor_enabled, "available": false },
+        "cursor": { "enabled": settings.cursor_enabled, "available": crate::desktop::available() },
         "engine": "rust",
     }))
 }
@@ -1104,7 +1108,84 @@ async fn delete_notification(State(state): State<Arc<AppState>>, AxumPath(id): A
 
 async fn cursor_status(State(state): State<Arc<AppState>>) -> Response {
     let settings = state.settings.get();
-    ok_json(json!({ "enabled": settings.cursor_enabled, "available": false, "color": settings.cursor_color }))
+    let controller = crate::desktop::controller();
+    let mut status = controller.status();
+    if let Some(map) = status.as_object_mut() {
+        let color = map.get("color").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        if color.is_empty() && !settings.cursor_color.is_empty() {
+            map.insert("color".into(), json!(settings.cursor_color));
+        }
+        map.insert("enabled".into(), json!(controller.is_enabled()));
+    }
+    ok_json(status)
+}
+
+async fn cursor_toggle(State(state): State<Arc<AppState>>, Json(body): Json<Value>) -> Response {
+    let enabled = body.get("enabled").and_then(|v| v.as_bool()).unwrap_or(false);
+    let color = body.get("color").and_then(|v| v.as_str()).map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
+    state.settings.update(|settings| {
+        settings.cursor_enabled = enabled;
+        if let Some(color) = &color {
+            settings.cursor_color = color.clone();
+        }
+    });
+    let color_for = color.clone();
+    let status = tokio::task::spawn_blocking(move || {
+        crate::desktop::controller().set_enabled(enabled, color_for.as_deref())
+    })
+    .await
+    .unwrap_or_else(|_| json!({}));
+    state.bus.publish("cursor.state", status.clone(), None, None);
+    ok_json(status)
+}
+
+async fn cursor_demo() -> Response {
+    let result = tokio::task::spawn_blocking(|| crate::desktop::controller().demo())
+        .await
+        .unwrap_or_else(|_| json!({ "ok": false, "error": "demo task failed" }));
+    ok_json(result)
+}
+
+async fn cursor_point(Json(body): Json<Value>) -> Response {
+    let x = body.get("x").and_then(|v| v.as_i64()).unwrap_or(0);
+    let y = body.get("y").and_then(|v| v.as_i64()).unwrap_or(0);
+    let click = body.get("click").and_then(|v| v.as_bool()).unwrap_or(false);
+    let result = tokio::task::spawn_blocking(move || {
+        let controller = crate::desktop::controller();
+        if !controller.is_enabled() {
+            return json!({ "ok": false, "error": "the virtual pointer is off", "status": controller.status() });
+        }
+        let moved = controller.move_to(x as f64, y as f64, true);
+        let mut clicked = false;
+        if click {
+            controller.press();
+            clicked = crate::desktop::click(x as i32, y as i32, "left", 1, true).is_ok();
+        }
+        let mut out = controller.status();
+        if let Some(map) = out.as_object_mut() {
+            map.insert("ok".into(), json!(true));
+            map.insert("moved".into(), json!(moved));
+            map.insert("clicked".into(), json!(clicked));
+        }
+        out
+    })
+    .await
+    .unwrap_or_else(|_| json!({ "ok": false, "error": "point task failed" }));
+    ok_json(result)
+}
+
+async fn cursor_wiggle(Query(query): Query<HashMap<String, String>>) -> Response {
+    let seconds = query.get("seconds").and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.8);
+    let status = tokio::task::spawn_blocking(move || {
+        let controller = crate::desktop::controller();
+        if controller.is_enabled() {
+            controller.wiggle(seconds);
+        }
+        controller.status()
+    })
+    .await
+    .unwrap_or_else(|_| json!({}));
+    ok_json(status)
 }
 
 async fn voice_status(State(state): State<Arc<AppState>>) -> Response {

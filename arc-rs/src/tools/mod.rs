@@ -1,6 +1,7 @@
 //! Tool registry: definitions (name, description, JSON schema, risk) and dispatch.
 
 pub mod browser;
+pub mod computer;
 pub mod fs;
 pub mod misc;
 pub mod opencode;
@@ -726,6 +727,35 @@ pub fn definitions() -> Vec<ToolDef> {
         }),
     });
 
+    defs.push(ToolDef {
+        name: "computer",
+        summary: "Control the desktop with real mouse and keyboard input",
+        description: "Perform real mouse/keyboard actions on the Windows desktop: move, click, double_click, right_click, type, key, scroll, drag, plus windows (list open windows with screen-pixel rects) and position (real cursor and foreground window). Pass x/y in screen pixels — screen_capture and screen_describe use the same coordinates. Pass window (part of a window title) or hwnd to raise that window first. The virtual pointer (when enabled in settings) glides to the target first; the user's real cursor is restored afterwards. Actions: move, click, double_click, right_click, type, key, scroll, drag, windows, position.",
+        risk: "medium",
+        tags: &["desktop", "computer", "cursor"],
+        parameters: json!({
+            "type": "object",
+            "properties": {
+                "action": {"type": "string", "description": "One of: move, click, double_click, right_click, type, key, scroll, drag, windows, position.", "default": "click"},
+                "x": {"type": "integer", "description": "Screen x in pixels."},
+                "y": {"type": "integer", "description": "Screen y in pixels."},
+                "text": {"type": "string", "description": "Text to type (action=type)."},
+                "keys": {"type": "string", "description": "Key chord for action=key, e.g. 'enter', 'ctrl+s', 'alt+f4'."},
+                "button": {"type": "string", "description": "Mouse button: left, right, middle.", "enum": ["left", "right", "middle"], "default": "left"},
+                "clicks": {"type": "integer", "description": "Click count for action=click.", "minimum": 1, "maximum": 3, "default": 1},
+                "amount": {"type": "integer", "description": "Scroll notches for action=scroll; positive scrolls up.", "default": -3},
+                "horizontal": {"type": "boolean", "description": "Scroll horizontally (action=scroll).", "default": false},
+                "to_x": {"type": "integer", "description": "Drag destination x (action=drag)."},
+                "to_y": {"type": "integer", "description": "Drag destination y (action=drag)."},
+                "window": {"type": "string", "description": "Bring the first visible window whose title contains this text to the front before acting."},
+                "hwnd": {"type": "integer", "description": "Window handle to raise before acting (from action=windows)."},
+                "restore_cursor": {"type": "boolean", "description": "Return the user's real cursor afterwards.", "default": true},
+                "focus_first": {"type": "boolean", "description": "Click the target once before typing (action=type).", "default": false}
+            },
+            "additionalProperties": false
+        }),
+    });
+
     // ---------------- code & git ----------------
     defs.push(ToolDef {
         name: "git_status",
@@ -1247,6 +1277,7 @@ pub async fn execute(state: &Arc<AppState>, tctx: &TurnCtx, name: &str, args: &V
         "screen_capture" => vision::screen_capture(state, tctx, args).await,
         "send_image" => vision::send_image(state, tctx, args).await,
         "screen_describe" => vision::screen_describe(state, tctx, args).await,
+        "computer" => computer::computer(state, tctx, args).await,
         "git_status" => misc::git(state, tctx, args, "status").await,
         "git_diff" => misc::git(state, tctx, args, "diff").await,
         "git_log" => misc::git(state, tctx, args, "log").await,

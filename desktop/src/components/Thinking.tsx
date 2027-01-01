@@ -2,6 +2,7 @@ import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import type { LiveStatus, Trace } from "../lib/types";
 import { api } from "../lib/api";
 import { buildTimeline, fmtMs, phaseLabel, previewResult, toolIcon } from "../lib/timeline";
+import { liveArgView } from "../lib/streamArgs";
 import { Icon } from "./ui";
 
 /**
@@ -46,6 +47,42 @@ function Stream({ text }: { text: string }) {
       {text.slice(0, Math.min(shown, text.length))}
       <span className="think-caret" aria-hidden="true" />
     </p>
+  );
+}
+
+/** The code/command a running tool is writing, shown as it streams in. */
+function LiveCode({ raw, tool, fa }: { raw: string; tool: string; fa: boolean }) {
+  const view = useMemo(() => liveArgView(raw, tool), [raw, tool]);
+  const codeRef = useRef<HTMLPreElement>(null);
+  useEffect(() => {
+    const node = codeRef.current;
+    if (node) node.scrollTop = node.scrollHeight;
+  }, [view.text]);
+  const lines = view.text ? view.text.split("\n").length : 0;
+  const chars = view.text.length;
+  const tail = view.text.length > 6000 ? `…\n${view.text.slice(-6000)}` : view.text;
+  const label =
+    view.kind === "command"
+      ? fa ? "در حال نوشتن دستور" : "Writing the command"
+      : view.kind === "code"
+        ? fa ? "در حال نوشتن کد" : "Writing code"
+        : fa ? "در حال نوشتن" : "Writing";
+  return (
+    <div className="think-step-live">
+      <div className="think-step-live-head">
+        <span className="think-step-live-label">
+          {label}
+          {view.path ? ` · ${view.path}` : ""}
+        </span>
+        <span className="think-step-live-count">
+          {chars.toLocaleString(fa ? "fa-IR" : "en-US")} {fa ? "کاراکتر" : "chars"} · {lines} {fa ? "خط" : "lines"}
+        </span>
+      </div>
+      <pre ref={codeRef} className="think-step-code">
+        {tail || "…"}
+        <span className="think-caret" aria-hidden="true" />
+      </pre>
+    </div>
   );
 }
 
@@ -291,6 +328,7 @@ export function Thinking({
   lang,
   status,
   streaming = false,
+  showReasoning = false,
   onArtifact,
 }: {
   trace: Trace;
@@ -298,6 +336,7 @@ export function Thinking({
   lang: "en" | "fa";
   status?: LiveStatus | null;
   streaming?: boolean;
+  showReasoning?: boolean;
   onArtifact?: (artifact: { id?: string; kind: string; label: string; path: string }) => void;
 }) {
   const fa = lang === "fa";
@@ -314,13 +353,17 @@ export function Thinking({
     () => (trace.reasoning ?? []).filter((item) => item.text && item.text.trim()),
     [trace.reasoning],
   );
-  const timeline = useMemo(() => buildTimeline(reasoningEntries, steps), [reasoningEntries, steps]);
+  const timeline = useMemo(() => {
+    const all = buildTimeline(reasoningEntries, steps);
+    return showReasoning ? all : all.filter((item) => item.kind === "step");
+  }, [reasoningEntries, steps, showReasoning]);
   const reasoningLength = reasoningEntries.reduce((total, item) => total + item.text.length, 0);
+  const streamLength = steps.reduce((total, step) => total + (step.stream?.length ?? 0), 0);
   const flowRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const node = flowRef.current;
     if (node) node.scrollTop = node.scrollHeight;
-  }, [reasoningLength, steps.length]);
+  }, [reasoningLength, steps.length, streamLength]);
 
   const planDone = planTasks.filter((task) => {
     const match = steps.find((step) => step.title === task.title);
@@ -513,6 +556,13 @@ export function Thinking({
                     {step.tool && <code>{step.tool}</code>}
                     {step.duration_ms ? <span className="think-step-ms">{fmtMs(step.duration_ms)}</span> : null}
                   </div>
+                  {status === "running" && (step.stream || (step.args && Object.keys(step.args).length > 0)) ? (
+                    <LiveCode
+                      raw={step.stream || JSON.stringify(step.args)}
+                      tool={step.tool || ""}
+                      fa={fa}
+                    />
+                  ) : null}
                   {step.error ? (
                     <div className="think-step-result bad">{step.error}</div>
                   ) : step.result ? (
