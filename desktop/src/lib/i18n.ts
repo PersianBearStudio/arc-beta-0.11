@@ -65,6 +65,7 @@ const strings: Dict = {
   "voice.phase.listening": { en: "listening…", fa: "در حال شنیدن…" },
   "voice.phase.hearing": { en: "hearing you…", fa: "صدایتان را می‌شنوم…" },
   "voice.phase.thinking": { en: "thinking…", fa: "در حال فکر کردن…" },
+  "voice.phase.working": { en: "working…", fa: "در حال کار…" },
   "voice.phase.speaking": { en: "speaking…", fa: "در حال گفتن…" },
   "voice.preparingModel": { en: "preparing the speech model… {percent}%", fa: "در حال آماده‌سازی مدل صدا… {percent}٪" },
   "voice.connecting": { en: "connecting the microphone…", fa: "در حال اتصال میکروفون…" },
@@ -79,6 +80,11 @@ const strings: Dict = {
   "voice.voiceReady": { en: "downloaded · ready", fa: "دانلود شده · آماده" },
   "voice.voiceDownload": { en: "downloads on first use · {mb} MB", fa: "دانلود در اولین استفاده · {mb} مگابایت" },
   "voice.rate": { en: "Speaking speed", fa: "سرعت گفتار" },
+  "voice.narrate": { en: "Speak progress", fa: "گزارش کار با صدا" },
+  "voice.narrateSub": {
+    en: "While it works, say where it is and what it already finished",
+    fa: "وسط کار بگه کجاست و چی رو انجام داده",
+  },
   "voice.conversationSub": { en: "Live with A.R.C", fa: "همین حالا با A.R.C" },
   "voice.testPlaceholder": { en: "Type something to hear this voice…", fa: "متنی برای شنیدن این صدا بنویسید…" },
   "voice.model": { en: "Model", fa: "مدل" },
@@ -189,6 +195,8 @@ const strings: Dict = {
   "home.deleteConfirm": { en: "Delete this conversation?", fa: "این گفتگو حذف شود؟" },
   "home.copy": { en: "Copy", fa: "کپی" },
   "home.copied": { en: "Copied", fa: "کپی شد" },
+  "home.readAloud": { en: "Read aloud", fa: "خواندن با صدا" },
+  "home.stopReading": { en: "Stop reading", fa: "قطع خواندن" },
   "home.showReasoning": { en: "Show model reasoning", fa: "نمایش استدلال مدل" },
   "home.vision": { en: "Let me see the screen (cloud)", fa: "اجازه دیدن صفحه (ابری)" },
   "home.visionNote": {

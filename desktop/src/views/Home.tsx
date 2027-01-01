@@ -398,7 +398,7 @@ export function Home({
     if (voice.speaking || voice.phase === "speaking") return t("simple.speaking");
     if (voice.phase === "hearing" && voice.partial) return voice.partial;
     if (voice.phase === "listening") return handsFree ? t("voice.listeningHandsFree") : t("simple.listening");
-    if (voice.phase === "thinking" && !state.isThinking && !state.streaming) return t("simple.thinking");
+    if (voice.phase === "thinking" && !state.isThinking && !state.streaming) return voice.step || t("simple.thinking");
     return "";
   })();
 
@@ -660,17 +660,29 @@ export function Home({
                         </div>
                       )}
                     {!mine && message.content && (
-                      <button
-                        className="msg-copy"
-                        onClick={() => {
-                          void navigator.clipboard?.writeText(message.content);
-                          setCopied(message.id);
-                          window.setTimeout(() => setCopied(null), 1400);
-                        }}
-                      >
-                        <Icon name="copy" size={12} />
-                        {copied === message.id ? t("home.copied") : t("home.copy")}
-                      </button>
+                      <div className="msg-actions">
+                        <button
+                          className={`msg-copy msg-read ${voice.speaking && state.readingMessageId === message.id ? "on" : ""}`}
+                          onClick={() => actions.readAloud(message.id, message.content)}
+                          title={voice.speaking && state.readingMessageId === message.id ? t("home.stopReading") : t("home.readAloud")}
+                          aria-label={voice.speaking && state.readingMessageId === message.id ? t("home.stopReading") : t("home.readAloud")}
+                          aria-pressed={voice.speaking && state.readingMessageId === message.id}
+                        >
+                          <Icon name={voice.speaking && state.readingMessageId === message.id ? "stop" : "speaker"} size={12} />
+                          {voice.speaking && state.readingMessageId === message.id ? t("home.stopReading") : t("home.readAloud")}
+                        </button>
+                        <button
+                          className="msg-copy"
+                          onClick={() => {
+                            void navigator.clipboard?.writeText(message.content);
+                            setCopied(message.id);
+                            window.setTimeout(() => setCopied(null), 1400);
+                          }}
+                        >
+                          <Icon name="copy" size={12} />
+                          {copied === message.id ? t("home.copied") : t("home.copy")}
+                        </button>
+                      </div>
                     )}
                   </div>
                 </article>
@@ -799,9 +811,11 @@ export function Home({
                   return <i key={index} style={{ transform: `scaleY(${0.18 + Math.min(1, live * (1 + index * 0.22))})` }} />;
                 })}
               </span>
-              <span className="voice-live-phase">{voice.active ? t(`voice.phase.${voice.phase}`) : t("voice.phase.speaking")}</span>
+              <span className="voice-live-phase">
+                {t(`voice.phase.${voice.active ? (voice.phase === "thinking" && voice.working ? "working" : voice.phase) : "speaking"}`)}
+              </span>
               <span className="voice-live-text" dir="auto">
-                {voicePartial || (voice.speaking ? "" : voice.lastHeard) || ""}
+                {voicePartial || (voice.active && voice.phase === "thinking" ? voice.step : "") || (voice.speaking ? "" : voice.lastHeard) || ""}
               </span>
               <span className="voice-live-actions">
                 {(voice.speaking || voice.phase === "speaking") && (

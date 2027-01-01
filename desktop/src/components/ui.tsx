@@ -24,6 +24,7 @@ const PATHS: Record<string, string> = {
   plus: "M12 5v14M5 12h14",
   search: "M11 4a7 7 0 105.2 11.7L21 20.5M11 4a7 7 0 00-7 7",
   play: "M8 5l11 7-11 7V5z",
+  speaker: "M4 10v4h3l4 3.5v-11L7 10H4zM15.5 9a4 4 0 010 6M18 6.5a7.5 7.5 0 010 11",
   stop: "M7 7h10v10H7z",
   refresh: "M20 12a8 8 0 11-2.3-5.7M20 4v5h-5",
   trash: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6",

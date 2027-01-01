@@ -5,15 +5,32 @@
  * core, where TinyASR transcribes it live and its end-of-turn head decides when
  * an utterance is complete. Replies are spoken sentence by sentence by the
  * local tiny-ava voices (`/api/voice/speak` → raw PCM) and scheduled back to back
- * on one Web Audio graph, so sentences flow without gaps. While A.R.C speaks
- * the microphone is not forwarded to the recognizer (no self-transcription);
- * talking over it above the barge-in threshold flushes the pre-roll buffer and
- * the recognizer starts listening from the first syllable.
+ * on one Web Audio graph, so sentences flow without gaps. While a turn runs,
+ * the narrator reads a short progress line every so often —
+ * what A.R.C is doing now and what it just finished — so long tasks never go
+ * silent. While A.R.C speaks the microphone is not forwarded to the recognizer
+ * (no self-transcription); talking over it above the barge-in threshold flushes
+ * the pre-roll buffer and the recognizer starts listening from the first syllable.
  */
 import { useEffect, useState } from "react";
 import { API, WS_URL } from "./api";
+import {
+  doneLine,
+  needsInputLine,
+  startLine,
+  stillToolLine,
+  thinkingLine,
+  toolPhrase,
+  type StepPhrase,
+} from "./narration";
 
 export type VoicePhase = "off" | "connecting" | "listening" | "hearing" | "thinking" | "speaking";
+
+export interface VoiceStep {
+  id: number;
+  text: string;
+  state: "running" | "done" | "failed";
+}
 
 export interface VoiceChatState {
   active: boolean;
@@ -35,18 +52,44 @@ export interface VoiceChatState {
   downloading: { file: string; percent: number } | null;
   ready: boolean;
   ttsFailed: boolean;
+  /** What A.R.C is doing right now, as read out while it works. */
+  step: string;
+  /** Recent work steps for the live work strip in the voice room. */
+  steps: VoiceStep[];
+  /** True while a tool call is running. */
+  working: boolean;
 }
 
 type Listener = (state: VoiceChatState) => void;
+type QueueItem = { text: string; kind: "answer" | "narration" };
 
 const BARGE_IN_LEVEL = 0.24;
 const BARGE_IN_MS = 320;
 const MAX_CHUNK_CHARS = 240;
 const LEVEL_INTERVAL_MS = 55;
 const PRE_ROLL_FRAMES = 5;
+/** Silence after the request before the first progress line is read out. */
+const THINK_MS = 7000;
+/** Never speak more than one progress line in this window. */
+const MIN_GAP_MS = 15000;
+/** Gap before repeating that a long step is still running. */
+const STILL_MS = 20000;
+const TICK_MS = 500;
+const STEP_LIMIT = 5;
 
 export function defaultVoiceFor(lang: string): string {
-  return lang === "en" ? "en-maya" : "fa-mana";
+  return lang === "en" ? "en-maya" : "fa-arash";
+}
+
+/** A path is read by its name only: «فایل arc-check»، not «دی کولون بک‌اسلش…». */
+function spokenPath(match: string): string {
+  const trimmed = match.replace(/[.,;:!?)]+$/, "");
+  const trailing = match.slice(trimmed.length);
+  const parts = trimmed.split(/[\\/]+/).filter(Boolean);
+  let name = parts[parts.length - 1] || trimmed;
+  name = name.replace(/\.[A-Za-z0-9]{1,8}$/, "") || name;
+  name = name.replace(/_+/g, " ");
+  return name + trailing;
 }
 
 /** Strip markdown and code so the voice reads prose, not syntax. */
@@ -57,6 +100,8 @@ export function cleanForSpeech(text: string): string {
   value = value.replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1");
   value = value.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1");
   value = value.replace(/https?:\/\/\S+/g, " ");
+  value = value.replace(/(?:[A-Za-z]:\\|\\\\)[^\s`"'<>|]+/g, spokenPath);
+  value = value.replace(/\/(?:[\w.-]+\/)+[\w.-]+/g, spokenPath);
   value = value.replace(/^\s{0,3}#{1,6}\s+/gm, "");
   value = value.replace(/^\s*[-*+]\s+/gm, "");
   value = value.replace(/^\s*\d+[.)]\s+/gm, "");
@@ -100,6 +145,22 @@ export function splitSpeech(text: string): { chunks: string[]; rest: string } {
     rest = rest.slice(at);
   }
   return { chunks, rest };
+}
+
+/**
+ * The opening clause of a still-streaming sentence: a comma (or Persian comma /
+ * semicolon) followed by whitespace, before any sentence end arrives.
+ */
+function firstClause(text: string): { piece: string; end: number } | null {
+  const limit = Math.min(text.length, 120);
+  for (let index = 18; index < limit; index += 1) {
+    const ch = text[index];
+    if (/[.!?؟…\n]/.test(ch)) return null;
+    if ((ch === "،" || ch === "," || ch === "؛" || ch === ";") && (index + 1 >= text.length || /\s/.test(text[index + 1]))) {
+      return { piece: text.slice(0, index + 1).trim(), end: index + 1 };
+    }
+  }
+  return null;
 }
 
 function toInt16(value: number): number {
@@ -318,6 +379,8 @@ export interface VoiceHandlers {
   isBusy: () => boolean;
   /** A finished utterance, ready to be sent as a chat turn. */
   onUtterance: (text: string) => void;
+  /** Whether progress should be spoken aloud right now. */
+  shouldNarrate?: () => boolean;
 }
 
 class VoiceChat {
@@ -330,20 +393,23 @@ class VoiceChat {
     outLevel: 0,
     error: null,
     lang: "fa",
-    voice: "fa-mana",
+    voice: "fa-arash",
     rate: 100,
     speaking: false,
     lastHeard: "",
     downloading: null,
     ready: false,
     ttsFailed: false,
+    step: "",
+    steps: [],
+    working: false,
   };
   private listeners = new Set<Listener>();
   private ws: WebSocket | null = null;
   private mic: MicCapture | null = null;
   private handlers: VoiceHandlers | null = null;
   private playback = new Playback();
-  private queue: string[] = [];
+  private queue: QueueItem[] = [];
   private speaking = false;
   private ttsToken = 0;
   private segmentText = "";
@@ -357,6 +423,20 @@ class VoiceChat {
   private stoppedByUser = false;
   private reconnectAttempts = 0;
   private reconnectTimer: number | undefined;
+  // -- work narrator ---------------------------------------------------------
+  private turnActive = false;
+  private answerStarted = false;
+  private narrationMuted = false;
+  private waitingInput = false;
+  private lastDone = "";
+  private currentTool: { name: string; phrase: StepPhrase; mentioned: boolean } | null = null;
+  private pendingDone: string | null = null;
+  private lastSpokenAt = 0;
+  private turnStartedAt = 0;
+  private thinkingAnnounced = false;
+  private stepSeq = 0;
+  private activeStepId = 0;
+  private tickTimer: number | undefined;
 
   constructor() {
     this.playback.setLevelSink((level) => {
@@ -599,6 +679,8 @@ class VoiceChat {
   private bargeIn(): void {
     this.bargeSince = 0;
     this.stopSpeaking();
+    this.pendingDone = null;
+    this.lastSpokenAt = performance.now();
     const socket = this.ws;
     if (socket && socket.readyState === WebSocket.OPEN) {
       socket.send(JSON.stringify({ type: "reset" }));
@@ -640,6 +722,7 @@ class VoiceChat {
 
   /** Called by the store when an agent turn finished: flush queued speech. */
   notifyTurnFinished(): void {
+    this.endTurn();
     const pending = this.pendingUtterance;
     this.pendingUtterance = null;
     if (pending) {
@@ -649,6 +732,178 @@ class VoiceChat {
     if (this.state.active && this.state.handsFree && !this.speaking && this.state.phase === "thinking") {
       this.update({ phase: "listening" });
     }
+  }
+
+  // -- work narrator -------------------------------------------------------
+
+  /** Whether the narrator is allowed to speak right now (voice chat or spoken replies). */
+  narrationAllowed(): boolean {
+    return Boolean(this.handlers?.shouldNarrate?.());
+  }
+
+  private shouldNarrateNow(): boolean {
+    return this.turnActive && !this.answerStarted && !this.narrationMuted && !this.waitingInput && this.narrationAllowed();
+  }
+
+  /** A turn started: arm the narrator that keeps the voice alive while A.R.C works. */
+  beginTurn(): void {
+    if (!this.narrationAllowed()) return;
+    this.turnActive = true;
+    this.answerStarted = false;
+    this.narrationMuted = false;
+    this.waitingInput = false;
+    this.thinkingAnnounced = false;
+    this.lastDone = "";
+    this.currentTool = null;
+    this.pendingDone = null;
+    this.lastSpokenAt = 0;
+    this.turnStartedAt = performance.now();
+    this.update({ step: "", steps: [], working: false });
+    this.startTick();
+  }
+
+  private endTurn(): void {
+    this.turnActive = false;
+    this.answerStarted = false;
+    this.waitingInput = false;
+    this.currentTool = null;
+    this.pendingDone = null;
+    this.stopTick();
+    if (this.state.step || this.state.working) this.update({ step: "", working: false });
+  }
+
+  private startTick(): void {
+    if (this.tickTimer !== undefined) return;
+    this.tickTimer = window.setInterval(() => this.tick(), TICK_MS);
+  }
+
+  private stopTick(): void {
+    if (this.tickTimer !== undefined) {
+      window.clearInterval(this.tickTimer);
+      this.tickTimer = undefined;
+    }
+  }
+
+  /**
+   * Sparse progress narration: at most one short line per MIN_GAP_MS, and only
+   * after THINK_MS of silence — quick turns stay silent and the final answer
+   * speaks for itself.
+   */
+  private tick(): void {
+    if (!this.turnActive || this.answerStarted) return;
+    if (!this.shouldNarrateNow()) return;
+    if (this.state.phase === "hearing" || this.state.partial) return;
+    const now = performance.now();
+    const lang = this.state.lang;
+    const sinceStart = now - this.turnStartedAt;
+    const sinceLine = this.lastSpokenAt > 0 ? now - this.lastSpokenAt : sinceStart;
+    const canSpeak = sinceStart >= THINK_MS && (this.lastSpokenAt === 0 || sinceLine >= MIN_GAP_MS);
+    const tool = this.currentTool;
+    if (tool) {
+      if (!tool.mentioned) {
+        if (!canSpeak) return;
+        tool.mentioned = true;
+        this.thinkingAnnounced = true;
+        const line = startLine(tool.phrase, this.lastDone, lang);
+        this.lastDone = "";
+        this.sayNarration(line);
+        return;
+      }
+      if (sinceLine >= STILL_MS) this.sayNarration(stillToolLine(tool.phrase, lang));
+      return;
+    }
+    if (this.pendingDone) {
+      if (!canSpeak) return;
+      const line = this.pendingDone;
+      this.pendingDone = null;
+      this.lastDone = "";
+      this.thinkingAnnounced = true;
+      this.sayNarration(line);
+      return;
+    }
+    if (!this.thinkingAnnounced) {
+      if (!canSpeak) return;
+      this.thinkingAnnounced = true;
+      this.sayNarration(thinkingLine(lang, false, false));
+      return;
+    }
+    if (sinceLine >= STILL_MS) {
+      this.sayNarration(thinkingLine(lang, true, Boolean(this.lastDone)));
+      this.lastDone = "";
+    }
+  }
+
+  /** A tool call started: record the step; the tick decides if and when to speak it. */
+  toolStarted(tool: string, args: Record<string, unknown>): void {
+    if (!this.turnActive) return;
+    const phrase = toolPhrase(tool, args || {}, this.state.lang);
+    if (!phrase) return;
+    this.pendingDone = null;
+    this.waitingInput = false;
+    const id = ++this.stepSeq;
+    this.activeStepId = id;
+    const step: VoiceStep = { id, text: phrase.busy, state: "running" };
+    const steps: VoiceStep[] = [...this.state.steps, step].slice(-STEP_LIMIT);
+    this.currentTool = { name: tool, phrase, mentioned: false };
+    this.update({ steps, working: true, step: `${phrase.doing}.` });
+  }
+
+  /** A tool call finished: mark the step and remember what to say if the pause drags on. */
+  toolFinished(tool: string, ok: boolean): void {
+    if (!this.turnActive) return;
+    const toolState = this.currentTool;
+    if (!toolState || toolState.name !== tool) return;
+    const lang = this.state.lang;
+    const steps: VoiceStep[] = this.state.steps.map((step) =>
+      step.id === this.activeStepId
+        ? { ...step, state: (ok ? "done" : "failed") as VoiceStep["state"], text: ok ? toolState.phrase.done : toolState.phrase.busy }
+        : step,
+    );
+    this.currentTool = null;
+    this.lastDone = ok ? toolState.phrase.done : "";
+    const text = doneLine(toolState.phrase, ok, lang);
+    this.pendingDone = text;
+    this.update({ steps, working: false, step: text });
+  }
+
+  /** The turn needs the user (approval or a question): say so right away, then stay quiet. */
+  notifyNeedsInput(kind: "approval" | "question"): void {
+    if (!this.turnActive) return;
+    this.waitingInput = true;
+    this.currentTool = null;
+    this.pendingDone = null;
+    const text = needsInputLine(kind, this.state.lang);
+    this.update({ working: false, step: text });
+    this.sayNarration(text);
+  }
+
+  /** Streamed answer text began: stop narrating and let the answer take over. */
+  answerArrived(): void {
+    if (!this.turnActive || this.answerStarted) return;
+    this.answerStarted = true;
+    this.waitingInput = false;
+    this.pendingDone = null;
+    this.queue = this.queue.filter((item) => item.kind !== "narration");
+    this.update({ step: "", working: false });
+  }
+
+  /** Speak-replies or the narration switch changed: drop narration if it is no longer wanted. */
+  refreshNarration(): void {
+    if (this.narrationAllowed()) return;
+    this.pendingDone = null;
+    this.queue = this.queue.filter((item) => item.kind !== "narration");
+    if (this.state.step) this.update({ step: "" });
+  }
+
+  private sayNarration(text: string): void {
+    const cleaned = cleanForSpeech(text);
+    if (!cleaned) return;
+    this.update({ step: cleaned });
+    if (!this.shouldNarrateNow()) return;
+    this.lastSpokenAt = performance.now();
+    this.queue = this.queue.filter((item) => item.kind !== "narration");
+    this.queue.push({ text: cleaned, kind: "narration" });
+    void this.pump();
   }
 
   /** Flush the utterance being recorded (e.g. the user stops talking early). */
@@ -688,6 +943,7 @@ class VoiceChat {
 
   stop(): void {
     this.stoppedByUser = true;
+    this.endTurn();
     this.stopCapture();
     this.stopSpeaking();
     this.pendingUtterance = null;
@@ -700,15 +956,18 @@ class VoiceChat {
       level: 0,
       outLevel: 0,
       downloading: null,
+      step: "",
+      working: false,
     });
   }
 
   private fail(message: string): void {
     this.stoppedByUser = true;
+    this.endTurn();
     this.stopCapture();
     this.stopSpeaking();
     this.preRoll = [];
-    this.update({ active: false, handsFree: false, phase: "off", partial: "", level: 0, outLevel: 0, error: message });
+    this.update({ active: false, handsFree: false, phase: "off", partial: "", level: 0, outLevel: 0, error: message, step: "", working: false });
   }
 
   // -- speech output -------------------------------------------------------
@@ -722,6 +981,7 @@ class VoiceChat {
   /** Streamed answer text: speak each sentence as soon as it is complete. */
   feed(text: string): void {
     if (!text) return;
+    if (this.turnActive) this.answerArrived();
     if (this.finishedText && !text.startsWith(this.finishedText)) this.finishedText = "";
     if (!text.startsWith(this.segmentText)) {
       this.segmentText = "";
@@ -733,6 +993,17 @@ class VoiceChat {
     if (chunks.length > 0) {
       this.spokenIndex = text.length - rest.length;
       this.enqueue(chunks.map(cleanForSpeech).filter(Boolean));
+      return;
+    }
+    // Nothing complete yet: if the opening sentence is getting long, speak its
+    // first clause right away so the answer starts sooner.
+    if (this.spokenIndex === 0 && pending.length >= 48) {
+      const clause = firstClause(pending);
+      if (clause) {
+        const piece = cleanForSpeech(clause.piece);
+        this.spokenIndex = clause.end;
+        if (piece) this.enqueue([piece]);
+      }
     }
   }
 
@@ -764,7 +1035,7 @@ class VoiceChat {
 
   private enqueue(chunks: string[]): void {
     if (chunks.length === 0) return;
-    this.queue.push(...chunks);
+    this.queue.push(...chunks.map((text) => ({ text, kind: "answer" as const })));
     if (this.state.active && this.state.phase !== "speaking" && this.state.phase !== "hearing") {
       this.update({ phase: "speaking" });
     }
@@ -777,51 +1048,53 @@ class VoiceChat {
     const token = ++this.ttsToken;
     this.playback.resume();
     this.update({ speaking: true });
-    while (this.queue.length > 0 && token === this.ttsToken) {
-      const chunk = this.queue.shift() as string;
-      let scheduled = false;
-      try {
-        const response = await fetch(`${API}/voice/speak`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            text: chunk,
-            voice: this.state.voice,
-            language: this.state.lang,
-            format: "pcm",
-            rate: this.state.rate,
-          }),
-        });
-        if (!response.ok) throw new Error(`tts HTTP ${response.status}`);
-        const sampleRate = Number(response.headers.get("x-sample-rate") || 22_050) || 22_050;
-        const buffer = await response.arrayBuffer();
-        if (token !== this.ttsToken) break;
-        const pcm = new Int16Array(buffer);
-        if (pcm.length > 0) {
-          this.playback.enqueue(pcm, sampleRate);
-          scheduled = true;
+    while (token === this.ttsToken) {
+      while (this.queue.length > 0 && token === this.ttsToken) {
+        const chunk = (this.queue.shift() as QueueItem).text;
+        let scheduled = false;
+        try {
+          const response = await fetch(`${API}/voice/speak`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              text: chunk,
+              voice: this.state.voice,
+              language: this.state.lang,
+              format: "pcm",
+              rate: this.state.rate,
+            }),
+          });
+          if (!response.ok) throw new Error(`tts HTTP ${response.status}`);
+          const sampleRate = Number(response.headers.get("x-sample-rate") || 22_050) || 22_050;
+          const buffer = await response.arrayBuffer();
+          if (token !== this.ttsToken) break;
+          const pcm = new Int16Array(buffer);
+          if (pcm.length > 0) {
+            this.playback.enqueue(pcm, sampleRate);
+            scheduled = true;
+          }
+        } catch {
+          if (token !== this.ttsToken) break;
+          if (!this.state.ttsFailed) this.update({ ttsFailed: true });
         }
-      } catch {
-        if (token !== this.ttsToken) break;
-        if (!this.state.ttsFailed) this.update({ ttsFailed: true });
+        if (!scheduled && token === this.ttsToken) {
+          await this.browserSpeak(chunk, token);
+        }
       }
-      if (!scheduled && token === this.ttsToken) {
-        await this.browserSpeak(chunk, token);
-      }
+      if (token !== this.ttsToken) break;
+      if (this.queue.length > 0) continue;
+      if (this.playback.pendingSeconds <= 0.04) break;
+      await new Promise<void>((resolve) => window.setTimeout(resolve, 40));
     }
     if (token === this.ttsToken) {
-      while (token === this.ttsToken && this.playback.pendingSeconds > 0.04) {
-        await new Promise<void>((resolve) => window.setTimeout(resolve, 40));
-      }
-      if (token === this.ttsToken) {
-        this.speaking = false;
-        const phase = this.state.active ? (this.state.handsFree ? "listening" : this.state.phase) : this.state.phase;
-        this.update({
-          speaking: false,
-          outLevel: 0,
-          phase: this.state.active && this.state.phase === "speaking" ? phase : this.state.phase,
-        });
-      }
+      this.speaking = false;
+      const backToListening =
+        this.state.active && (this.state.phase === "speaking" || (this.state.phase === "thinking" && !this.turnActive));
+      this.update({
+        speaking: false,
+        outLevel: 0,
+        phase: backToListening ? "listening" : this.state.phase,
+      });
     }
   }
 
@@ -842,11 +1115,16 @@ class VoiceChat {
     });
   }
 
-  stopSpeaking(): void {
+  stopSpeaking(options: { mute?: boolean } = {}): void {
     this.ttsToken += 1;
     this.queue = [];
     this.speaking = false;
     this.playback.stop();
+    if (options.mute) {
+      this.narrationMuted = true;
+      this.pendingDone = null;
+      this.lastSpokenAt = performance.now();
+    }
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
       try {
         window.speechSynthesis.cancel();
@@ -854,9 +1132,15 @@ class VoiceChat {
         /* ignore */
       }
     }
+    const keepThinking = this.state.active && this.state.phase === "thinking" && this.turnActive;
     if (this.state.speaking || (this.state.active && this.state.phase === "speaking")) {
-      this.update({ speaking: false, outLevel: 0, phase: this.state.active ? "listening" : this.state.phase });
+      this.update({
+        speaking: false,
+        outLevel: 0,
+        phase: keepThinking ? "thinking" : this.state.active ? "listening" : this.state.phase,
+      });
     }
+    if (options.mute && this.state.step) this.update({ step: "" });
   }
 }
 

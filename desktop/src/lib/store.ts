@@ -94,6 +94,9 @@ export interface AppState {
   voiceName: string;
   voiceRate: number;
   speakReplies: boolean;
+  voiceNarration: boolean;
+  /** Message currently being read aloud from the chat (if any). */
+  readingMessageId: string | null;
   showReasoning: boolean;
   liveTrace: Trace;
   /** Latest live status from the core (connecting / waiting / thinking / writing / tool …). */
@@ -158,7 +161,9 @@ const initialState: AppState = {
   voiceDevices: null,
   voiceName: "",
   voiceRate: 100,
-  speakReplies: true,
+  speakReplies: false,
+  voiceNarration: true,
+  readingMessageId: null,
   showReasoning: true,
   liveTrace: {},
   liveStatus: null,
@@ -266,8 +271,10 @@ export const actions = {
     try {
       const stored = localStorage.getItem("arc.lang");
       if (stored === "fa" || stored === "en") actions.setLang(stored);
-      const speak = localStorage.getItem("arc.speakReplies");
+      const speak = localStorage.getItem("arc.autoReadReplies");
       if (speak === "0" || speak === "1") commit({ speakReplies: speak === "1" });
+      const narrate = localStorage.getItem("arc.voiceNarration");
+      if (narrate === "0" || narrate === "1") commit({ voiceNarration: narrate === "1" });
       const reasoning = localStorage.getItem("arc.showReasoning");
       if (reasoning === "0" || reasoning === "1") commit({ showReasoning: reasoning === "1" });
       const voiceName = localStorage.getItem("arc.voiceName") || "";
@@ -1053,10 +1060,21 @@ export const actions = {
   setSpeakReplies(value: boolean) {
     commit({ speakReplies: value });
     try {
-      localStorage.setItem("arc.speakReplies", value ? "1" : "0");
+      localStorage.setItem("arc.autoReadReplies", value ? "1" : "0");
     } catch {
       /* ignore */
     }
+    voiceChat.refreshNarration();
+  },
+
+  setVoiceNarration(value: boolean) {
+    commit({ voiceNarration: value });
+    try {
+      localStorage.setItem("arc.voiceNarration", value ? "1" : "0");
+    } catch {
+      /* ignore */
+    }
+    voiceChat.refreshNarration();
   },
 
   setShowReasoning(value: boolean) {
@@ -1145,7 +1163,25 @@ export const actions = {
   },
 
   stopSpeaking() {
-    voiceChat.stopSpeaking();
+    voiceChat.stopSpeaking({ mute: true });
+    if (state.readingMessageId) commit({ readingMessageId: null });
+  },
+
+  /** Read one chat message aloud on demand; clicking again stops it. */
+  readAloud(messageId: string, text: string) {
+    if (!text.trim()) return;
+    const current = voiceChat.getState();
+    if (current.speaking && state.readingMessageId === messageId) {
+      voiceChat.stopSpeaking({ mute: true });
+      commit({ readingMessageId: null });
+      return;
+    }
+    if (current.speaking) voiceChat.stopSpeaking({ mute: true });
+    const lang = state.lang === "fa" ? "fa" : "en";
+    const voice = state.voiceName && state.voiceName.startsWith(lang === "en" ? "en-" : "fa-") ? state.voiceName : defaultVoiceFor(lang);
+    voiceChat.setConfig({ lang, voice, rate: state.voiceRate });
+    commit({ readingMessageId: messageId });
+    voiceChat.speak(text);
   },
 
   setVoiceName(name: string) {
@@ -1237,6 +1273,8 @@ voiceChat.setHandlers({
     pushActivity({ kind: "info", title: "heard", detail: text.slice(0, 160) });
     void actions.send(text);
   },
+  // Narrate progress whenever the voice channel is open or spoken replies are on.
+  shouldNarrate: () => state.voiceNarration && (voiceChat.getState().active || state.speakReplies),
 });
 
 // ---------------------------------------------------------------------------
@@ -1297,6 +1335,18 @@ function finalizeStored(current: AppState, payload: Record<string, any>): Partia
   return { messages, streaming: "", pendingFinal: null };
 }
 
+let lastSpokenReply = { text: "", at: 0 };
+
+/** Speak a finished reply once, even when several events carry the same text. */
+function speakReply(text: string) {
+  const clean = text.trim();
+  if (!clean || !state.speakReplies) return;
+  const now = Date.now();
+  if (clean === lastSpokenReply.text && now - lastSpokenReply.at < 8000) return;
+  lastSpokenReply = { text: clean, at: now };
+  void actions.speak(clean);
+}
+
 export function applyEvent(event: StreamEvent) {
   const { kind, data } = event;
 
@@ -1305,7 +1355,23 @@ export function applyEvent(event: StreamEvent) {
   // would duplicate messages and make the transcript jump. Anything older than this
   // page load is therefore ignored for transcript-shaping events.
   if (event.ts > 0 && event.ts < PAGE_EPOCH - 2) {
-    if (["assistant.message", "turn.finished", "token", "phase.changed", "reasoning"].includes(kind)) return;
+    if (
+      [
+        "assistant.message",
+        "assistant.stored",
+        "turn.started",
+        "turn.finished",
+        "token",
+        "phase.changed",
+        "reasoning",
+        "tool.started",
+        "tool.finished",
+        "approval.requested",
+        "question.requested",
+      ].includes(kind)
+    ) {
+      return;
+    }
   }
 
   // A live turn belongs to exactly one conversation. Tokens from a mission running
@@ -1328,6 +1394,9 @@ export function applyEvent(event: StreamEvent) {
       // Voice chat: speak the answer sentence by sentence while it streams.
       if (voiceChat.getState().active && (!event.session_id || event.session_id === state.activeSessionId)) {
         voiceChat.feed(state.streaming);
+      } else {
+        // Spoken replies (voice channel closed): the answer starts streaming, stop narrating.
+        voiceChat.answerArrived();
       }
       break;
     }
@@ -1381,6 +1450,7 @@ export function applyEvent(event: StreamEvent) {
     }
     case "turn.started": {
       commit({ activeMissionId: null });
+      voiceChat.beginTurn();
       break;
     }
     case "mission.created": {
@@ -1445,6 +1515,9 @@ export function applyEvent(event: StreamEvent) {
     }
     case "tool.started": {
       pushActivity({ kind: "tool", title: String(data.tool || "tool"), detail: JSON.stringify(data.args || {}).slice(0, 120) });
+      if (!event.session_id || event.session_id === state.activeSessionId) {
+        voiceChat.toolStarted(String(data.tool || ""), (data.args as Record<string, unknown>) || {});
+      }
       break;
     }
     case "tool.finished": {
@@ -1481,6 +1554,9 @@ export function applyEvent(event: StreamEvent) {
         detail: data.ok ? String(data.preview || "ok").slice(0, 140) : String(data.error || "failed"),
         ok: Boolean(data.ok),
       });
+      if (!event.session_id || event.session_id === state.activeSessionId) {
+        voiceChat.toolFinished(String(data.tool || ""), Boolean(data.ok));
+      }
       break;
     }
     case "approval.requested": {
@@ -1492,6 +1568,7 @@ export function applyEvent(event: StreamEvent) {
       }));
       toast("info", state.lang === "fa" ? `نیاز به تأیید: ${approval.tool}` : `approval needed: ${approval.tool}`);
       pushActivity({ kind: "approval", title: approval.tool, detail: approval.summary, risk: approval.risk });
+      if (!event.session_id || event.session_id === state.activeSessionId) voiceChat.notifyNeedsInput("approval");
       break;
     }
     case "approval.decided": {
@@ -1508,6 +1585,7 @@ export function applyEvent(event: StreamEvent) {
       }));
       toast("info", state.lang === "fa" ? "A.R.C سؤالی دارد" : "A.R.C has a question");
       pushActivity({ kind: "approval", title: question.questions[0]?.header || "question", detail: question.questions[0]?.question || "" });
+      if (!event.session_id || event.session_id === state.activeSessionId) voiceChat.notifyNeedsInput("question");
       break;
     }
     case "question.answered": {
@@ -1549,7 +1627,10 @@ export function applyEvent(event: StreamEvent) {
       }
       if (voiceChat.getState().active && (!event.session_id || event.session_id === state.activeSessionId)) {
         voiceChat.finishSegment(text);
-      } else if (state.speakReplies) void actions.speak(text);
+      } else {
+        voiceChat.answerArrived();
+        speakReply(text);
+      }
       break;
     }
     case "turn.finished": {
@@ -1572,8 +1653,13 @@ export function applyEvent(event: StreamEvent) {
     case "assistant.stored": {
       // The server's row is authoritative (it includes verification and usage), and
       // now carries the reply text too.
-      if (voiceChat.getState().active && (!event.session_id || event.session_id === state.activeSessionId)) {
-        voiceChat.finishSegment(String(data.text || ""));
+      const replyText = String(data.text || "");
+      const sameSession = !event.session_id || event.session_id === state.activeSessionId;
+      if (voiceChat.getState().active && sameSession) {
+        voiceChat.finishSegment(replyText);
+      } else if (sameSession) {
+        voiceChat.answerArrived();
+        speakReply(replyText);
       }
       const payload = { ...(data as Record<string, any>), session_id: event.session_id, mission_id: event.mission_id };
       if (state.streaming) {

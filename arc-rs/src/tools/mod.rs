@@ -378,7 +378,7 @@ pub fn definitions() -> Vec<ToolDef> {
     defs.push(ToolDef {
         name: "shell_run",
         summary: "Run a shell command",
-        description: "Execute a shell command and return its stdout/stderr. On Windows this is PowerShell 5.1; on Linux and macOS it is bash (falling back to sh). Use this for system tasks and file operations the filesystem tools do not cover. Output is UTF-8 decoded.",
+        description: "Execute a shell command and return its stdout/stderr. On Windows this is PowerShell 5.1 — use PowerShell syntax (Start-Process, Get-ChildItem, $env:VAR), not cmd.exe built-ins like start/dir; on Linux and macOS it is bash (falling back to sh). Use this for system tasks and file operations the filesystem tools do not cover. Output is UTF-8 decoded.",
         risk: "high",
         tags: &["shell"],
         parameters: json!({
@@ -445,7 +445,7 @@ pub fn definitions() -> Vec<ToolDef> {
     defs.push(ToolDef {
         name: "app_launch",
         summary: "Launch an application, file or URL",
-        description: "Start an executable, open a document with its default application, or open a URL in the default browser (start on Windows, open on macOS, xdg-open on Linux).",
+        description: "Start an executable, open a document (HTML, PDF, image…) or a folder with its default application, or open a URL in the default browser. Works for local .html files — use this instead of shell commands to open a file or website (start on Windows, open on macOS, xdg-open on Linux).",
         risk: "medium",
         tags: &["system"],
         parameters: json!({

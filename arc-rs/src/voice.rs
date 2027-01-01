@@ -40,11 +40,11 @@ pub struct TtsVoice {
     pub style: &'static str,
 }
 
-/// tiny-ava v2 ships three voices in one 34.4 MB model. The first entry of each
-/// language is the default; the whole model downloads on first use (~46 MB).
+/// One voice of each language from the tiny-ava v2 model: Arash (Persian
+/// male, speaker 1 of the unified model) and Maya (English). One 34.4 MB model
+/// holds both; it downloads on first use (~46 MB with the G2P files).
 pub const TTS_VOICES: &[TtsVoice] = &[
-    TtsVoice { id: "fa-mana", label: "مانا", lang: "fa", gender: "Female", voice_index: 2, style: "studio" },
-    TtsVoice { id: "fa-parisa", label: "پریسا", lang: "fa", gender: "Female", voice_index: 0, style: "warm" },
+    TtsVoice { id: "fa-arash", label: "آرش", lang: "fa", gender: "Male", voice_index: 1, style: "male" },
     TtsVoice { id: "en-maya", label: "Maya", lang: "en", gender: "Female", voice_index: 3, style: "english" },
 ];
 
@@ -761,7 +761,7 @@ impl VoiceEngine {
             .map(|voice| {
                 json!({
                     "id": voice.id, "name": voice.id, "label": voice.label, "lang": voice.lang,
-                    "gender": voice.gender, "quality": if voice.style == "studio" { "high" } else { "medium" },
+                    "gender": voice.gender, "quality": if voice.style == "male" || voice.style == "studio" { "high" } else { "medium" },
                     "style": voice.style, "size_mb": TTS_MODEL_MB,
                     "local": true, "downloaded": tts_downloaded, "loaded": tts_loaded,
                 })
@@ -1285,16 +1285,19 @@ mod tests {
 
     #[test]
     fn voices_default_per_language_and_reject_junk() {
-        assert_eq!(resolve_voice(None, "fa").id, "fa-mana");
+        assert_eq!(resolve_voice(None, "fa").id, "fa-arash");
         assert_eq!(resolve_voice(None, "en").id, "en-maya");
-        assert_eq!(resolve_voice(Some("fa-parisa"), "fa").id, "fa-parisa");
+        assert_eq!(resolve_voice(Some("fa-arash"), "en").id, "fa-arash");
         assert_eq!(resolve_voice(Some("en-maya"), "fa").id, "en-maya");
-        assert_eq!(resolve_voice(Some("not a voice!"), "fa").id, "fa-mana");
+        assert_eq!(resolve_voice(Some("not a voice!"), "fa").id, "fa-arash");
         assert_eq!(resolve_voice(Some(""), "en").id, "en-maya");
-        assert_eq!(resolve_voice(Some("../../etc/passwd"), "fa").id, "fa-mana");
-        assert_eq!(resolve_voice(None, "fa").voice_index, 2);
+        assert_eq!(resolve_voice(Some("../../etc/passwd"), "fa").id, "fa-arash");
+        // Retired voice ids fall back to the voice of that language.
+        assert_eq!(resolve_voice(Some("fa-parisa"), "fa").id, "fa-arash");
+        assert_eq!(resolve_voice(Some("fa-mana"), "fa").id, "fa-arash");
+        assert_eq!(resolve_voice(None, "fa").voice_index, 1);
+        assert_eq!(resolve_voice(None, "fa").gender, "Male");
         assert_eq!(resolve_voice(None, "en").voice_index, 3);
-        assert_eq!(resolve_voice(Some("fa-parisa"), "fa").voice_index, 0);
     }
 
     #[test]
