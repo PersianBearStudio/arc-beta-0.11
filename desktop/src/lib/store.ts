@@ -164,7 +164,7 @@ const initialState: AppState = {
   speakReplies: false,
   voiceNarration: true,
   readingMessageId: null,
-  showReasoning: false,
+  showReasoning: true,
   liveTrace: {},
   liveStatus: null,
   transcribing: false,

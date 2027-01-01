@@ -5009,3 +5009,436 @@ body::after {
   unicode-bidi: plaintext;
   border-block-start: 1px solid rgba(255, 255, 255, 0.05);
 }
+
+/* ==========================================================================
+   Cinematic live thinking — glowing orb, aurora card, streaming code
+   ========================================================================== */
+
+.thinking {
+  background:
+    radial-gradient(620px 180px at 12% -10%, rgba(108, 124, 255, 0.24), transparent 65%),
+    radial-gradient(420px 160px at 100% 0%, rgba(167, 139, 250, 0.18), transparent 70%),
+    radial-gradient(360px 140px at 60% 110%, rgba(46, 230, 214, 0.08), transparent 70%),
+    linear-gradient(180deg, rgba(17, 20, 32, 0.92), rgba(8, 10, 16, 0.94));
+  box-shadow:
+    0 30px 70px -34px rgba(0, 0, 0, 0.95),
+    0 0 0 1px rgba(108, 124, 255, 0.08),
+    0 0 52px -22px rgba(108, 124, 255, 0.8),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+.thinking::after {
+  content: "";
+  position: absolute;
+  inset: -45%;
+  background:
+    radial-gradient(circle at 32% 32%, rgba(108, 124, 255, 0.16), transparent 40%),
+    radial-gradient(circle at 70% 64%, rgba(167, 139, 250, 0.14), transparent 44%),
+    radial-gradient(circle at 50% 90%, rgba(46, 230, 214, 0.08), transparent 40%);
+  animation: arc-aurora-drift 9s ease-in-out infinite alternate;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.thinking > * {
+  position: relative;
+  z-index: 1;
+}
+
+.thinking::before {
+  background: conic-gradient(
+    from var(--angle),
+    transparent 0 36%,
+    rgba(46, 230, 214, 0.85) 56%,
+    rgba(108, 124, 255, 0.95) 70%,
+    rgba(167, 139, 250, 0.95) 84%,
+    transparent 100%
+  );
+  animation: border-spin 2.2s linear infinite;
+  opacity: 1;
+  filter: drop-shadow(0 0 7px rgba(108, 124, 255, 0.65));
+  z-index: 2;
+}
+
+.think-shimmer {
+  height: 2px;
+  opacity: 1;
+  filter: drop-shadow(0 0 9px rgba(108, 124, 255, 0.9));
+  animation: sweep 1.5s linear infinite;
+}
+
+.think-orb {
+  width: 26px;
+  height: 26px;
+  flex: 0 0 26px;
+}
+
+.think-orb::before {
+  inset: 1px;
+  background: conic-gradient(
+    from 0deg,
+    transparent 0 16%,
+    #7ef3e6 38%,
+    var(--accent-hi) 58%,
+    var(--violet) 78%,
+    transparent 100%
+  );
+  animation: spin 1.1s linear infinite;
+  filter: drop-shadow(0 0 6px rgba(108, 124, 255, 0.9));
+}
+
+.think-orb::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border-radius: 99px;
+  border: 1px solid rgba(108, 124, 255, 0.4);
+  animation: arc-ring-breathe 1.8s var(--ease-in-out) infinite;
+}
+
+.think-orb i:nth-child(1) {
+  width: 8px;
+  height: 8px;
+  background: #ffffff;
+  box-shadow:
+    0 0 8px #ffffff,
+    0 0 16px var(--accent-hi),
+    0 0 28px var(--violet);
+  animation: arc-core-beat 1.1s var(--ease-in-out) infinite;
+}
+
+.think-orb i:nth-child(2) {
+  width: 15px;
+  height: 15px;
+  border: 1px dashed rgba(46, 230, 214, 0.6);
+  border-top-color: transparent;
+  animation: spin 3.2s linear infinite;
+}
+
+.think-orb i:nth-child(3) {
+  width: 22px;
+  height: 22px;
+  border: 1px solid rgba(167, 139, 250, 0.3);
+  animation: spin 5.2s linear infinite reverse;
+}
+
+.think-activity {
+  background: linear-gradient(90deg, #f3f6ff, #9fb0ff, #c4b5fd, #7ef3e6, #f3f6ff);
+  background-size: 220% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  animation: arc-text-flow 2.8s linear infinite;
+  font-weight: 700;
+  letter-spacing: 0.1px;
+}
+
+.think-live {
+  position: relative;
+  border-color: rgba(108, 124, 255, 0.2);
+  background:
+    radial-gradient(480px 110px at 0% 0%, rgba(108, 124, 255, 0.2), transparent 70%),
+    linear-gradient(180deg, rgba(10, 13, 22, 0.82), rgba(4, 5, 9, 0.72));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.05),
+    0 14px 34px -24px rgba(108, 124, 255, 0.9);
+  overflow: hidden;
+}
+
+.think-live > * {
+  position: relative;
+  z-index: 1;
+}
+
+.think-live::before {
+  height: 2px;
+  opacity: 1;
+  filter: drop-shadow(0 0 7px rgba(108, 124, 255, 0.9));
+  animation: step-sweep 1.15s linear infinite;
+}
+
+.think-live::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  left: -55%;
+  width: 48%;
+  background: linear-gradient(100deg, transparent, rgba(108, 124, 255, 0.14), rgba(46, 230, 214, 0.1), transparent);
+  transform: skewX(-14deg);
+  animation: arc-beam-sweep 2.4s var(--ease-in-out) infinite;
+  pointer-events: none;
+}
+
+.think-live-bars {
+  gap: 2.5px;
+  height: 16px;
+}
+
+.think-live-bars i {
+  width: 3px;
+  background: linear-gradient(180deg, #7ef3e6, var(--accent-hi), var(--violet));
+  box-shadow: 0 0 10px rgba(108, 124, 255, 0.9);
+  animation-duration: 0.72s;
+}
+
+.think-journey-step.active {
+  background: linear-gradient(90deg, rgba(108, 124, 255, 0.24), rgba(46, 230, 214, 0.18), rgba(108, 124, 255, 0.24));
+  background-size: 200% 100%;
+  animation: arc-row-shine 1.8s linear infinite;
+  box-shadow:
+    0 0 22px -4px rgba(108, 124, 255, 0.95),
+    inset 0 0 0 1px rgba(167, 139, 250, 0.35);
+}
+
+.think-thought {
+  border-color: rgba(108, 124, 255, 0.16);
+  background: linear-gradient(180deg, rgba(12, 15, 26, 0.88), rgba(5, 6, 11, 0.84));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+
+.think-thought.live {
+  border-color: transparent;
+  background:
+    radial-gradient(360px 100px at 0% 0%, rgba(108, 124, 255, 0.22), transparent 70%),
+    linear-gradient(180deg, rgba(14, 17, 30, 0.94), rgba(6, 7, 13, 0.92));
+  box-shadow:
+    0 0 0 1px rgba(108, 124, 255, 0.38),
+    0 18px 44px -26px rgba(108, 124, 255, 1);
+  overflow: hidden;
+}
+
+.think-thought.live::before {
+  inset-block: 8px;
+  width: 3px;
+  background: linear-gradient(180deg, #7ef3e6, var(--accent-hi), var(--violet), #7ef3e6);
+  background-size: 100% 220%;
+  animation: arc-bar-flow 1.8s linear infinite;
+  box-shadow: 0 0 14px var(--accent-hi);
+}
+
+.think-thought.live::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  left: -45%;
+  width: 40%;
+  background: linear-gradient(100deg, transparent, rgba(255, 255, 255, 0.07), transparent);
+  animation: arc-beam-sweep 2.6s linear infinite;
+  pointer-events: none;
+}
+
+.think-thought-phase {
+  background: linear-gradient(90deg, rgba(108, 124, 255, 0.24), rgba(46, 230, 214, 0.16));
+  border-color: rgba(108, 124, 255, 0.4);
+  box-shadow: 0 0 12px -4px rgba(108, 124, 255, 0.85);
+}
+
+.think-thought .think-stream-text,
+.think-thought p {
+  color: #c9d2e9;
+}
+
+.think-thought.live .think-stream-text,
+.think-thought.live p {
+  color: #e4eaff;
+}
+
+.think-caret {
+  display: inline-block;
+  width: 7px;
+  height: 14px;
+  margin-inline-start: 3px;
+  vertical-align: -2px;
+  border-radius: 2px;
+  background: linear-gradient(180deg, #7ef3e6, var(--accent-hi));
+  box-shadow: 0 0 10px rgba(108, 124, 255, 0.95);
+  animation: arc-caret-blink 0.85s steps(2, start) infinite;
+}
+
+.think-step.running {
+  position: relative;
+  border-radius: 12px;
+  overflow: hidden;
+  padding: 7px 9px;
+  margin-inline: -9px;
+  background: linear-gradient(90deg, rgba(108, 124, 255, 0.14), rgba(46, 230, 214, 0.07), rgba(108, 124, 255, 0.14));
+  background-size: 200% 100%;
+  animation: arc-row-shine 2.2s linear infinite, item-in 340ms var(--ease) both;
+}
+
+.think-step.running .think-step-node {
+  border-color: rgba(108, 124, 255, 0.65);
+  box-shadow:
+    0 0 0 3px rgba(108, 124, 255, 0.15),
+    0 0 18px rgba(108, 124, 255, 0.8);
+}
+
+.think-step.running .think-step-title {
+  color: #f0f3ff;
+  font-weight: 650;
+}
+
+.think-step.done .think-step-node {
+  position: relative;
+}
+
+.think-step.done .think-step-node::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border-radius: 99px;
+  border: 1px solid rgba(52, 211, 153, 0.7);
+  animation: arc-burst 0.75s var(--ease) both;
+  pointer-events: none;
+}
+
+.think-step-live {
+  position: relative;
+  border: 1px solid transparent;
+  background:
+    linear-gradient(rgba(4, 6, 12, 0.94), rgba(4, 6, 12, 0.94)) padding-box,
+    conic-gradient(
+        from var(--angle),
+        rgba(46, 230, 214, 0.85),
+        rgba(108, 124, 255, 0.95),
+        rgba(167, 139, 250, 0.95),
+        rgba(46, 230, 214, 0.85)
+      )
+      border-box;
+  animation: border-spin 3s linear infinite;
+  box-shadow:
+    0 0 34px -18px rgba(108, 124, 255, 0.95),
+    inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  overflow: hidden;
+}
+
+.think-step-live-head {
+  position: relative;
+  z-index: 1;
+  background: linear-gradient(90deg, rgba(46, 230, 214, 0.14), rgba(108, 124, 255, 0.16), rgba(167, 139, 250, 0.14));
+  background-size: 200% 100%;
+  animation: arc-row-shine 3s linear infinite;
+}
+
+.think-step-live-label::before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-inline-end: 6px;
+  border-radius: 99px;
+  background: #7ef3e6;
+  box-shadow: 0 0 10px #2ee6d6, 0 0 18px rgba(46, 230, 214, 0.6);
+  animation: arc-core-beat 1s var(--ease-in-out) infinite;
+  vertical-align: 1px;
+}
+
+.think-step-code {
+  position: relative;
+  z-index: 1;
+  color: #d5def4;
+  background:
+    linear-gradient(180deg, rgba(108, 124, 255, 0.06), transparent 32%),
+    rgba(3, 5, 10, 0.55);
+}
+
+.think-step-code .think-caret {
+  width: 6px;
+  height: 12px;
+}
+
+.think-step-live::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+  height: 36px;
+  background: linear-gradient(180deg, rgba(46, 230, 214, 0.12), transparent);
+  animation: arc-code-scan 2.8s linear infinite;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.think-waiting {
+  box-shadow: inset 0 0 34px -20px rgba(108, 124, 255, 0.9);
+}
+
+.think-flow {
+  scrollbar-width: thin;
+}
+
+@keyframes arc-aurora-drift {
+  0% { transform: translate3d(-3%, -2%, 0) rotate(0deg); }
+  100% { transform: translate3d(3%, 2%, 0) rotate(7deg); }
+}
+
+@keyframes arc-ring-breathe {
+  0%, 100% { transform: scale(0.88); opacity: 0.22; }
+  50% { transform: scale(1.28); opacity: 0.85; }
+}
+
+@keyframes arc-core-beat {
+  0%, 100% { transform: scale(0.82); opacity: 0.82; }
+  50% { transform: scale(1.18); opacity: 1; }
+}
+
+@keyframes arc-text-flow {
+  to { background-position: -220% 0; }
+}
+
+@keyframes arc-beam-sweep {
+  0% { left: -55%; opacity: 0; }
+  18% { opacity: 1; }
+  100% { left: 115%; opacity: 0; }
+}
+
+@keyframes arc-bar-flow {
+  to { background-position: 0 -220%; }
+}
+
+@keyframes arc-caret-blink {
+  0%, 49% { opacity: 1; }
+  50%, 100% { opacity: 0; }
+}
+
+@keyframes arc-row-shine {
+  to { background-position: -200% 0; }
+}
+
+@keyframes arc-burst {
+  0% { transform: scale(0.6); opacity: 0.9; }
+  100% { transform: scale(1.95); opacity: 0; }
+}
+
+@keyframes arc-code-scan {
+  0% { transform: translateY(0); opacity: 0; }
+  15% { opacity: 1; }
+  100% { transform: translateY(320px); opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .thinking::after,
+  .thinking::before,
+  .think-shimmer,
+  .think-orb::before,
+  .think-orb::after,
+  .think-orb i,
+  .think-activity,
+  .think-live::before,
+  .think-live::after,
+  .think-live-bars i,
+  .think-journey-step.active,
+  .think-thought.live::before,
+  .think-thought.live::after,
+  .think-caret,
+  .think-step.running,
+  .think-step.running .think-step-node,
+  .think-step.done .think-step-node::after,
+  .think-step-live,
+  .think-step-live-head,
+  .think-step-live-label::before,
+  .think-step-live::after {
+    animation: none !important;
+  }
+}
