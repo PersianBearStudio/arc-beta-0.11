@@ -9,6 +9,7 @@ mod db;
 mod llm;
 mod questions;
 mod server;
+mod tiny_ava;
 mod tools;
 mod voice;
 
@@ -61,8 +62,8 @@ fn build_state(settings: Settings) -> Result<Arc<AppState>, String> {
 
 #[tokio::main]
 async fn main() {
-    // Both ring (reqwest) and aws-lc-rs (ureq inside msedge-tts) are in the
-    // dependency graph, so rustls cannot pick a process default by itself.
+    // More than one rustls crypto backend can end up in the dependency graph
+    // (reqwest, ort's downloader), so pin ring as the process default up front.
     let _ = rustls::crypto::ring::default_provider().install_default();
     let args: Vec<String> = std::env::args().collect();
     let mut host: Option<String> = None;

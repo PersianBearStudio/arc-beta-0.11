@@ -26,7 +26,7 @@ glob = "0.3"
 walkdir = "2"
 tinyasr = { path = "vendor/tinyasr" }
 flate2 = "1"
-msedge-tts = { version = "0.4", default-features = false, features = ["blocking"] }
+ort = { version = "=2.0.0-rc.12", default-features = false, features = ["std", "download-binaries", "copy-dylibs", "tls-rustls", "api-24"] }
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
 
 [profile.release]

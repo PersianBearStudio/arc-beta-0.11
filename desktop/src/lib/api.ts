@@ -232,7 +232,9 @@ export const api = {
   },
   voiceSpeak: (text: string, language = "") =>
     request<any>("/voice/speak", { method: "POST", body: JSON.stringify({ text, language }) }),
-  voiceAudio: async (text: string, voice = "", language = "", rate = 0): Promise<Blob> => {
+  voicePrepare: (voice = "", language = "") =>
+    request<any>("/voice/prepare", { method: "POST", body: JSON.stringify({ voice, language }) }),
+  voiceAudio: async (text: string, voice = "", language = "", rate = 100): Promise<Blob> => {
     const response = await fetch(`${API}/voice/speak`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },

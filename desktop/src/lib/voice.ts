@@ -3,9 +3,12 @@
  *
  * The microphone is streamed as 16 kHz mono PCM over `/ws/voice` to the native
  * core, where TinyASR transcribes it live and its end-of-turn head decides when
- * an utterance is complete. Replies are spoken sentence by sentence through the
- * neural TTS endpoint (`/api/voice/speak`); barge-in stops playback the moment
- * the microphone hears the user again.
+ * an utterance is complete. Replies are spoken sentence by sentence by the
+ * local tiny-ava voices (`/api/voice/speak` → raw PCM) and scheduled back to back
+ * on one Web Audio graph, so sentences flow without gaps. While A.R.C speaks
+ * the microphone is not forwarded to the recognizer (no self-transcription);
+ * talking over it above the barge-in threshold flushes the pre-roll buffer and
+ * the recognizer starts listening from the first syllable.
  */
 import { useEffect, useState } from "react";
 import { API, WS_URL } from "./api";
@@ -20,9 +23,13 @@ export interface VoiceChatState {
   partial: string;
   /** Microphone level 0..1. */
   level: number;
+  /** Playback level 0..1 of the synthesized voice. */
+  outLevel: number;
   error: string | null;
   lang: "fa" | "en";
   voice: string;
+  /** Speaking speed in percent (100 = natural). */
+  rate: number;
   speaking: boolean;
   lastHeard: string;
   downloading: { file: string; percent: number } | null;
@@ -32,13 +39,14 @@ export interface VoiceChatState {
 
 type Listener = (state: VoiceChatState) => void;
 
-const BARGE_IN_LEVEL = 0.16;
-const BARGE_IN_MS = 280;
+const BARGE_IN_LEVEL = 0.24;
+const BARGE_IN_MS = 320;
 const MAX_CHUNK_CHARS = 240;
-const LEVEL_INTERVAL_MS = 70;
+const LEVEL_INTERVAL_MS = 55;
+const PRE_ROLL_FRAMES = 5;
 
 export function defaultVoiceFor(lang: string): string {
-  return lang === "en" ? "en-US-AvaNeural" : "fa-IR-DilaraNeural";
+  return lang === "en" ? "en-maya" : "fa-mana";
 }
 
 /** Strip markdown and code so the voice reads prose, not syntax. */
@@ -189,6 +197,122 @@ class MicCapture {
   }
 }
 
+/** Gapless Web Audio player for raw PCM16 chunks, with an output level meter. */
+class Playback {
+  private context: AudioContext | null = null;
+  private gain: GainNode | null = null;
+  private analyser: AnalyserNode | null = null;
+  private sources = new Set<AudioBufferSourceNode>();
+  private nextStart = 0;
+  private meterData: Uint8Array | null = null;
+  private meterTimer: number | undefined;
+  private sink: (level: number) => void = () => undefined;
+
+  setLevelSink(sink: (level: number) => void): void {
+    this.sink = sink;
+  }
+
+  private ensure(): AudioContext | null {
+    if (this.context) return this.context;
+    const Context =
+      window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!Context) return null;
+    try {
+      this.context = new Context();
+      this.gain = this.context.createGain();
+      this.gain.gain.value = 1;
+      this.analyser = this.context.createAnalyser();
+      this.analyser.fftSize = 256;
+      this.analyser.smoothingTimeConstant = 0.55;
+      this.gain.connect(this.analyser);
+      this.analyser.connect(this.context.destination);
+      this.meterData = new Uint8Array(this.analyser.fftSize);
+    } catch {
+      this.context = null;
+    }
+    return this.context;
+  }
+
+  resume(): void {
+    const context = this.ensure();
+    if (context && context.state === "suspended") void context.resume().catch(() => undefined);
+  }
+
+  get pendingSeconds(): number {
+    const context = this.context;
+    if (!context) return 0;
+    return Math.max(0, this.nextStart - context.currentTime);
+  }
+
+  /** Schedule one PCM16 mono chunk right after the previous one. */
+  enqueue(pcm: Int16Array, sampleRate: number): void {
+    const context = this.ensure();
+    if (!context || pcm.length === 0) return;
+    if (context.state === "suspended") void context.resume().catch(() => undefined);
+    const rate = Math.max(8_000, Math.min(96_000, sampleRate || 22_050));
+    const buffer = context.createBuffer(1, pcm.length, rate);
+    const channel = buffer.getChannelData(0);
+    for (let i = 0; i < pcm.length; i += 1) channel[i] = pcm[i] / 32768;
+    const source = context.createBufferSource();
+    source.buffer = buffer;
+    source.connect(this.gain as GainNode);
+    const startAt = Math.max(context.currentTime + 0.02, this.nextStart);
+    source.start(startAt);
+    this.nextStart = startAt + buffer.duration;
+    this.sources.add(source);
+    source.onended = () => {
+      this.sources.delete(source);
+    };
+    this.startMeter();
+  }
+
+  private startMeter(): void {
+    if (this.meterTimer !== undefined) return;
+    const tick = () => {
+      const analyser = this.analyser;
+      const data = this.meterData;
+      if (!analyser || !data) {
+        this.stopMeter();
+        return;
+      }
+      analyser.getByteTimeDomainData(data as unknown as Uint8Array<ArrayBuffer>);
+      let sum = 0;
+      for (let i = 0; i < data.length; i += 1) {
+        const value = (data[i] - 128) / 128;
+        sum += value * value;
+      }
+      this.sink(Math.min(1, Math.sqrt(sum / data.length) * 3.4));
+      if (this.sources.size === 0) {
+        this.stopMeter();
+      } else {
+        this.meterTimer = window.setTimeout(tick, 55);
+      }
+    };
+    this.meterTimer = window.setTimeout(tick, 55);
+  }
+
+  private stopMeter(): void {
+    window.clearTimeout(this.meterTimer);
+    this.meterTimer = undefined;
+    this.sink(0);
+  }
+
+  stop(): void {
+    for (const source of this.sources) {
+      try {
+        source.onended = null;
+        source.stop();
+        source.disconnect();
+      } catch {
+        /* already stopped */
+      }
+    }
+    this.sources.clear();
+    this.nextStart = 0;
+    this.stopMeter();
+  }
+}
+
 export interface VoiceHandlers {
   /** True while an agent turn is already running. */
   isBusy: () => boolean;
@@ -203,9 +327,11 @@ class VoiceChat {
     phase: "off",
     partial: "",
     level: 0,
+    outLevel: 0,
     error: null,
     lang: "fa",
-    voice: "fa-IR-DilaraNeural",
+    voice: "fa-mana",
+    rate: 100,
     speaking: false,
     lastHeard: "",
     downloading: null,
@@ -216,7 +342,7 @@ class VoiceChat {
   private ws: WebSocket | null = null;
   private mic: MicCapture | null = null;
   private handlers: VoiceHandlers | null = null;
-  private audio: HTMLAudioElement | null = null;
+  private playback = new Playback();
   private queue: string[] = [];
   private speaking = false;
   private ttsToken = 0;
@@ -224,11 +350,23 @@ class VoiceChat {
   private spokenIndex = 0;
   private finishedText = "";
   private pendingUtterance: string | null = null;
+  private preRoll: Int16Array[] = [];
   private bargeSince = 0;
   private levelStamp = 0;
+  private outLevelStamp = 0;
   private stoppedByUser = false;
   private reconnectAttempts = 0;
   private reconnectTimer: number | undefined;
+
+  constructor() {
+    this.playback.setLevelSink((level) => {
+      const now = performance.now();
+      if (now - this.outLevelStamp >= 55 || level === 0) {
+        this.outLevelStamp = now;
+        if (this.state.outLevel !== level) this.update({ outLevel: level });
+      }
+    });
+  }
 
   getState(): VoiceChatState {
     return this.state;
@@ -250,11 +388,12 @@ class VoiceChat {
     for (const listener of this.listeners) listener(this.state);
   }
 
-  setConfig(config: { lang?: "fa" | "en"; voice?: string }): void {
+  setConfig(config: { lang?: "fa" | "en"; voice?: string; rate?: number }): void {
     const lang = config.lang ?? this.state.lang;
     const voice = config.voice ?? this.state.voice;
+    const rate = config.rate ?? this.state.rate;
     const langChanged = lang !== this.state.lang;
-    this.update({ lang, voice });
+    this.update({ lang, voice, rate });
     if (langChanged && this.state.active) {
       const handsFree = this.state.handsFree;
       void this.restart(handsFree);
@@ -269,9 +408,11 @@ class VoiceChat {
       this.update({ handsFree });
       return;
     }
+    this.playback.resume();
     this.stoppedByUser = false;
     this.reconnectAttempts = 0;
     this.pendingUtterance = null;
+    this.preRoll = [];
     this.resetStream();
     this.update({
       active: true,
@@ -282,6 +423,7 @@ class VoiceChat {
       downloading: null,
       lastHeard: "",
       ttsFailed: false,
+      outLevel: 0,
     });
     try {
       await this.openStream();
@@ -372,12 +514,13 @@ class VoiceChat {
       case "partial": {
         const text = String(payload.text || "");
         if (!this.state.active) break;
+        if (this.speaking) break;
         const phase = this.state.phase === "speaking" || this.state.phase === "thinking" ? this.state.phase : text ? "hearing" : "listening";
         this.update({ partial: text, phase });
         break;
       }
       case "commit": {
-        if (!this.state.active) break;
+        if (!this.state.active || this.speaking) break;
         this.update({ partial: String(payload.text || "") });
         break;
       }
@@ -421,9 +564,16 @@ class VoiceChat {
   }
 
   private sendPcm(pcm: Int16Array): void {
+    if (pcm.length === 0) return;
+    if (this.speaking || this.playback.pendingSeconds > 0.01) {
+      // While A.R.C is speaking the mic only feeds barge-in detection and a
+      // short pre-roll, so its own voice never reaches the recognizer.
+      this.preRoll.push(pcm);
+      if (this.preRoll.length > PRE_ROLL_FRAMES) this.preRoll.shift();
+      return;
+    }
     const socket = this.ws;
     if (!socket || socket.readyState !== WebSocket.OPEN) return;
-    if (pcm.length === 0) return;
     socket.send(pcm.buffer.slice(pcm.byteOffset, pcm.byteOffset + pcm.byteLength));
   }
 
@@ -433,19 +583,35 @@ class VoiceChat {
       this.levelStamp = now;
       this.update({ level });
     }
-    if (this.speaking) {
+    const playing = this.speaking || this.playback.pendingSeconds > 0.01;
+    if (playing) {
       if (level > BARGE_IN_LEVEL) {
         if (this.bargeSince === 0) this.bargeSince = now;
-        if (now - this.bargeSince >= BARGE_IN_MS) {
-          this.bargeSince = 0;
-          this.stopSpeaking();
-        }
+        if (now - this.bargeSince >= BARGE_IN_MS) this.bargeIn();
       } else {
         this.bargeSince = 0;
       }
     } else {
       this.bargeSince = 0;
     }
+  }
+
+  private bargeIn(): void {
+    this.bargeSince = 0;
+    this.stopSpeaking();
+    const socket = this.ws;
+    if (socket && socket.readyState === WebSocket.OPEN) {
+      socket.send(JSON.stringify({ type: "reset" }));
+    }
+    const frames = this.preRoll;
+    this.preRoll = [];
+    for (const frame of frames) {
+      const live = this.ws;
+      if (live && live.readyState === WebSocket.OPEN) {
+        live.send(frame.buffer.slice(frame.byteOffset, frame.byteOffset + frame.byteLength));
+      }
+    }
+    if (this.state.active) this.update({ phase: "hearing" });
   }
 
   private handleFinal(text: string): void {
@@ -525,12 +691,14 @@ class VoiceChat {
     this.stopCapture();
     this.stopSpeaking();
     this.pendingUtterance = null;
+    this.preRoll = [];
     this.update({
       active: false,
       handsFree: false,
       phase: "off",
       partial: "",
       level: 0,
+      outLevel: 0,
       downloading: null,
     });
   }
@@ -539,7 +707,8 @@ class VoiceChat {
     this.stoppedByUser = true;
     this.stopCapture();
     this.stopSpeaking();
-    this.update({ active: false, handsFree: false, phase: "off", partial: "", level: 0, error: message });
+    this.preRoll = [];
+    this.update({ active: false, handsFree: false, phase: "off", partial: "", level: 0, outLevel: 0, error: message });
   }
 
   // -- speech output -------------------------------------------------------
@@ -606,56 +775,54 @@ class VoiceChat {
     if (this.speaking) return;
     this.speaking = true;
     const token = ++this.ttsToken;
+    this.playback.resume();
     this.update({ speaking: true });
     while (this.queue.length > 0 && token === this.ttsToken) {
       const chunk = this.queue.shift() as string;
-      let played = false;
+      let scheduled = false;
       try {
         const response = await fetch(`${API}/voice/speak`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ text: chunk, voice: this.state.voice, language: this.state.lang }),
+          body: JSON.stringify({
+            text: chunk,
+            voice: this.state.voice,
+            language: this.state.lang,
+            format: "pcm",
+            rate: this.state.rate,
+          }),
         });
         if (!response.ok) throw new Error(`tts HTTP ${response.status}`);
-        const blob = await response.blob();
+        const sampleRate = Number(response.headers.get("x-sample-rate") || 22_050) || 22_050;
+        const buffer = await response.arrayBuffer();
         if (token !== this.ttsToken) break;
-        await this.playBlob(blob, token);
-        played = true;
+        const pcm = new Int16Array(buffer);
+        if (pcm.length > 0) {
+          this.playback.enqueue(pcm, sampleRate);
+          scheduled = true;
+        }
       } catch {
         if (token !== this.ttsToken) break;
         if (!this.state.ttsFailed) this.update({ ttsFailed: true });
       }
-      if (!played && token === this.ttsToken) {
+      if (!scheduled && token === this.ttsToken) {
         await this.browserSpeak(chunk, token);
       }
     }
     if (token === this.ttsToken) {
-      this.speaking = false;
-      const phase = this.state.active ? (this.state.handsFree ? "listening" : this.state.phase) : this.state.phase;
-      this.update({ speaking: false, phase: this.state.active && this.state.phase === "speaking" ? phase : this.state.phase });
+      while (token === this.ttsToken && this.playback.pendingSeconds > 0.04) {
+        await new Promise<void>((resolve) => window.setTimeout(resolve, 40));
+      }
+      if (token === this.ttsToken) {
+        this.speaking = false;
+        const phase = this.state.active ? (this.state.handsFree ? "listening" : this.state.phase) : this.state.phase;
+        this.update({
+          speaking: false,
+          outLevel: 0,
+          phase: this.state.active && this.state.phase === "speaking" ? phase : this.state.phase,
+        });
+      }
     }
-  }
-
-  private playBlob(blob: Blob, token: number): Promise<void> {
-    return new Promise((resolve) => {
-      const url = URL.createObjectURL(blob);
-      const audio = new Audio(url);
-      this.audio = audio;
-      let settled = false;
-      const done = () => {
-        if (settled) return;
-        settled = true;
-        URL.revokeObjectURL(url);
-        if (this.audio === audio) this.audio = null;
-        resolve();
-      };
-      audio.onended = done;
-      audio.onerror = done;
-      audio.onpause = () => {
-        if (token !== this.ttsToken) done();
-      };
-      audio.play().catch(done);
-    });
   }
 
   private browserSpeak(text: string, token: number): Promise<void> {
@@ -665,6 +832,7 @@ class VoiceChat {
       try {
         const utterance = new SpeechSynthesisUtterance(text);
         utterance.lang = this.state.lang === "en" ? "en-US" : "fa-IR";
+        utterance.rate = Math.max(0.5, Math.min(2, this.state.rate / 100));
         utterance.onend = () => resolve();
         utterance.onerror = () => resolve();
         window.speechSynthesis.speak(utterance);
@@ -678,14 +846,7 @@ class VoiceChat {
     this.ttsToken += 1;
     this.queue = [];
     this.speaking = false;
-    if (this.audio) {
-      try {
-        this.audio.pause();
-      } catch {
-        /* ignore */
-      }
-      this.audio = null;
-    }
+    this.playback.stop();
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
       try {
         window.speechSynthesis.cancel();
@@ -694,7 +855,7 @@ class VoiceChat {
       }
     }
     if (this.state.speaking || (this.state.active && this.state.phase === "speaking")) {
-      this.update({ speaking: false, phase: this.state.active ? "listening" : this.state.phase });
+      this.update({ speaking: false, outLevel: 0, phase: this.state.active ? "listening" : this.state.phase });
     }
   }
 }
