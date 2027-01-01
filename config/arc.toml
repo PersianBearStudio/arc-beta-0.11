@@ -61,12 +61,13 @@ max_retries = 2
 # a token budget that starves the answer is the worst of both.
 reasoning_effort = "none"
 
-  # ---- Vision + deep thinking: Nemotron 3.5 Super VL 120B ----
+  # ---- Default all-rounder: Nemotron 3.5 Super VL 120B ----
   # The only model on this account with working vision and the deepest thinker
-  # (GPQA-Diamond 89.5), so it owns the vision role and is the first fallback
-  # everywhere else. Slower than Ultra (3.9-7.4 s per reply, 6.5 s for code) and
-  # on the real 42-tool payload it once spent the whole 4000-token budget on
-  # reasoning (41.7 s, empty content, finish=length).
+  # (GPQA-Diamond 89.5), so it leads every role: text, code, tools and images go
+  # to the same model. Slower than Ultra (3.9-7.4 s per reply, 6.5 s for code) and
+  # the output budget is fitted from max_output_tokens (32k) to the context
+  # window instead of a fixed 4k, and a tool call cut off by finish=length is
+  # never executed — the model is told to split large payloads and reissue.
   # Laguna XS 2.1 was removed from the table: on this account it needed ~11 s
   # for a tool call, 89 s for a simple math question and 240 s for a small
   # Python function that still did not run, and it has no vision.
@@ -75,7 +76,7 @@ reasoning_effort = "none"
   label = "Nemotron 3.5 Super VL 120B (A12B)"
   roles = ["reasoning", "coding", "fast", "vision"]
   context_window = 131072
-  max_output_tokens = 16384
+  max_output_tokens = 32768
   supports_tools = true
   supports_vision = true
   supports_streaming = true
@@ -93,7 +94,7 @@ reasoning_effort = "none"
   label = "Qwen4 35B A3B"
   roles = ["reasoning", "coding", "fast"]
   context_window = 131072
-  max_output_tokens = 16384
+  max_output_tokens = 32768
   supports_tools = true
   supports_streaming = true
   # Qwen4 responds best without an explicit reasoning-effort hint; sending one only
@@ -115,7 +116,7 @@ reasoning_effort = "none"
   label = "Nemotron 3 Ultra 550B (A55B)"
   roles = ["reasoning", "coding", "fast"]
   context_window = 131072
-  max_output_tokens = 16384
+  max_output_tokens = 32768
   supports_tools = true
   supports_streaming = true
   supports_reasoning = true
@@ -128,7 +129,7 @@ reasoning_effort = "none"
   label = "Nemotron 3.5 Lightning 30B (A3B)"
   roles = ["fast", "coding"]
   context_window = 131072
-  max_output_tokens = 8192
+  max_output_tokens = 16384
   supports_tools = true
   supports_streaming = true
   quality = 74
@@ -139,7 +140,7 @@ reasoning_effort = "none"
   label = "Nemotron 3 Nano Omni 30B (A3B)"
   roles = ["vision", "fast", "reasoning"]
   context_window = 131072
-  max_output_tokens = 8192
+  max_output_tokens = 16384
   supports_tools = true
   supports_vision = true
   supports_streaming = true
@@ -160,14 +161,14 @@ reasoning_effort = "none"
 # Routing. Leave empty to auto-derive from model `roles` (ordered by quality).
 # First entry wins; the rest are the fallback chain.
 #
-# Nemotron 3 Ultra 550B leads reasoning, coding and fast: it is the fastest model
-# on this account that still thinks out loud (1.1 s chat, 1.2 s code, 2.2 s after
-# a tool result, reasoning streamed on every call) and it passed every text test
-# (math, code, tool loop, instruction following, 3/3 chat rounds).
-# Nemotron 3.5 Super VL 120B is second — it is the only model with working vision
-# and the deepest thinker (GPQA-Diamond 89.5), but 4-7 s per reply and on the real
-# 42-tool payload it sometimes spends the whole 4000-token budget on reasoning
-# (41.7 s, empty content, finish=length). Qwen4 35B and Lightning 30B follow.
+# Nemotron 3.5 Super VL 120B leads every role: it is the all-rounder — the only
+# model on this account with working vision and the deepest thinker (GPQA-Diamond
+# 89.5), and it still answers a Persian chat in ~4.6 s with live reasoning
+# (1138 chars streamed, first token in 1.0 s) and emits a tool call in ~2.2 s.
+# Making it the default means screenshots, images and text all go to the same
+# best model instead of a text-only lead with a vision fallback.
+# Nemotron 3 Ultra 550B is the first fallback (fastest text-only reasoner, 1.1 s
+# chat, reasoning streamed on every call). Qwen4 35B and Lightning 30B follow.
 # Measured dead on this account and therefore never routed: Kimi K3.1 Pro and
 # Step-5-Preview (200 s without a single token), MiniMax M3.1 Flash (timeout),
 # GLM-5.3 Flash (~30 s before headers on every call), Gemma 3 and Cosmos
@@ -175,10 +176,10 @@ reasoning_effort = "none"
 # the table entirely; Super VL took its slot.
 # -----------------------------------------------------------------------------
 [routing]
-reasoning = ["nvidia/nvidia/nemotron-3-ultra-550b-a55b", "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b", "nvidia/qwen/qwen4-35b-a3b", "nvidia/nvidia/nemotron-3.5-lightning-30b-a3b"]
-coding    = ["nvidia/nvidia/nemotron-3-ultra-550b-a55b", "nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b", "nvidia/qwen/qwen4-35b-a3b", "nvidia/nvidia/nemotron-3.5-lightning-30b-a3b"]
-fast      = ["nvidia/nvidia/nemotron-3-ultra-550b-a55b", "nvidia/nvidia/nemotron-3.5-lightning-30b-a3b"]
-vision    = ["nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b"]
+reasoning = ["nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b", "nvidia/nvidia/nemotron-3-ultra-550b-a55b", "nvidia/qwen/qwen4-35b-a3b", "nvidia/nvidia/nemotron-3.5-lightning-30b-a3b"]
+coding    = ["nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b", "nvidia/nvidia/nemotron-3-ultra-550b-a55b", "nvidia/qwen/qwen4-35b-a3b", "nvidia/nvidia/nemotron-3.5-lightning-30b-a3b"]
+fast      = ["nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b", "nvidia/nvidia/nemotron-3-ultra-550b-a55b", "nvidia/nvidia/nemotron-3.5-lightning-30b-a3b"]
+vision    = ["nvidia/nvidia/nemotron-3.5-super-vl-120b-a12b", "nvidia/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning"]
 embedding = ["nvidia/nvidia/nemotron-3.5-embed-8b"]
 
 # -----------------------------------------------------------------------------

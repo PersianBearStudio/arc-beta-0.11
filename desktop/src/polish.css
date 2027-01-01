@@ -4041,3 +4041,160 @@ body::after {
   font-weight: 700;
   box-shadow: 0 8px 22px -10px rgba(124, 58, 237, 0.9);
 }
+
+/* ── voice chat ─────────────────────────────────────────────────────────── */
+
+.composer-tool.voice-mode.on {
+  color: #2ee6d6;
+  background: rgba(46, 230, 214, 0.12);
+}
+
+.voice-live {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 2px 8px;
+  padding: 8px 12px;
+  border-radius: 14px;
+  border: 1px solid rgba(46, 230, 214, 0.22);
+  background: linear-gradient(90deg, rgba(46, 230, 214, 0.08), rgba(139, 92, 246, 0.06));
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+.voice-live.hearing { border-color: rgba(46, 230, 214, 0.45); }
+.voice-live.speaking { border-color: rgba(139, 92, 246, 0.45); }
+.voice-live.thinking { border-color: rgba(108, 124, 255, 0.35); }
+
+.voice-live-bars { display: inline-flex; align-items: center; gap: 2px; height: 18px; }
+.voice-live-bars i {
+  width: 2.5px;
+  height: 16px;
+  border-radius: 2px;
+  background: linear-gradient(180deg, #2ee6d6, #6c7cff);
+  transform-origin: center;
+  transition: transform 90ms linear;
+}
+.voice-live-phase { font-weight: 600; color: #7ef3e8; white-space: nowrap; }
+.voice-live-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+.voice-live-stop {
+  border: 1px solid var(--line-2);
+  background: transparent;
+  color: var(--text-2);
+  font-size: 11px;
+  padding: 3px 9px;
+  border-radius: 99px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.voice-live-stop:hover { color: var(--text); border-color: var(--line-3); background: rgba(255, 255, 255, 0.04); }
+
+.mic-btn.voice-mode { opacity: 0.85; }
+.mic-btn.voice-mode.recording { background: rgba(46, 230, 214, 0.16); border-color: rgba(46, 230, 214, 0.5); }
+
+.voice-room .voice-stage { position: relative; overflow: hidden; }
+.voice-aura {
+  position: absolute;
+  inset: -20%;
+  pointer-events: none;
+  background: radial-gradient(circle at 50% 45%, rgba(46, 230, 214, 0.16), transparent 55%);
+  opacity: 0.5;
+  transition: opacity 400ms ease;
+  animation: voice-aura-breathe 4.2s ease-in-out infinite;
+}
+.voice-aura[data-phase="listening"],
+.voice-aura[data-phase="hearing"] {
+  opacity: 1;
+  background: radial-gradient(circle at 50% 45%, rgba(46, 230, 214, 0.28), transparent 58%);
+  animation-duration: 1.8s;
+}
+.voice-aura[data-phase="speaking"] {
+  opacity: 1;
+  background: radial-gradient(circle at 50% 45%, rgba(139, 92, 246, 0.3), transparent 58%);
+  animation-duration: 2.6s;
+}
+.voice-aura[data-phase="thinking"],
+.voice-aura[data-phase="connecting"] {
+  opacity: 1;
+  background: radial-gradient(circle at 50% 45%, rgba(108, 124, 255, 0.26), transparent 58%);
+  animation-duration: 2.2s;
+}
+@keyframes voice-aura-breathe {
+  0%, 100% { transform: scale(0.96); }
+  50% { transform: scale(1.04); }
+}
+
+.voice-meter { display: flex; align-items: center; gap: 3px; height: 26px; margin-top: 4px; }
+.voice-meter i {
+  width: 3px;
+  height: 24px;
+  border-radius: 2px;
+  background: linear-gradient(180deg, #2ee6d6, #6c7cff);
+  transform-origin: center;
+  transition: transform 90ms linear;
+}
+
+.voice-transcript {
+  margin-top: 10px;
+  min-height: 44px;
+  max-width: 520px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  border: 1px dashed var(--line-2);
+  background: rgba(255, 255, 255, 0.02);
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--text-3);
+  text-align: center;
+}
+.voice-transcript.live {
+  border-style: solid;
+  border-color: rgba(46, 230, 214, 0.4);
+  color: var(--text);
+  background: rgba(46, 230, 214, 0.06);
+}
+
+.voice-download { margin-top: 10px; display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--text-2); }
+.voice-download-bar { width: 160px; height: 4px; border-radius: 99px; background: var(--line-2); overflow: hidden; }
+.voice-download-bar i { display: block; height: 100%; background: linear-gradient(90deg, #2ee6d6, #6c7cff); transition: width 300ms ease; }
+.voice-download-pct { font-family: var(--font-mono); font-size: 10.5px; color: var(--text-3); }
+
+.voice-error { margin-top: 10px; font-size: 12px; color: var(--danger); max-width: 520px; text-align: center; }
+
+.voice-actions { display: flex; align-items: center; justify-content: center; gap: 10px; margin-top: 14px; flex-wrap: wrap; }
+.voice-toggle.live { box-shadow: 0 0 0 3px rgba(46, 230, 214, 0.18); }
+.voice-hint { margin-top: 12px; text-align: center; }
+
+.voice-options { display: grid; gap: 12px; }
+.voice-option-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.voice-option-label { font-size: 11.5px; color: var(--text-3); min-width: 70px; }
+.voice-chips { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.chip-btn {
+  border: 1px solid var(--line-2);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--text-2);
+  font-size: 12px;
+  padding: 5px 12px;
+  border-radius: 99px;
+  cursor: pointer;
+  transition: all 150ms ease;
+}
+.chip-btn:hover { color: var(--text); border-color: var(--line-3); }
+.chip-btn.on { color: #d8fffa; border-color: rgba(46, 230, 214, 0.5); background: rgba(46, 230, 214, 0.12); }
+
+.voice-model-line { display: flex; align-items: center; gap: 10px; margin-top: 14px; flex-wrap: wrap; }
+.voice-model-name { font-size: 11.5px; color: var(--text-3); font-family: var(--font-mono); }
+
+.voice-log { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; max-height: 320px; overflow: auto; }
+.voice-log-row { display: flex; gap: 8px; align-items: baseline; font-size: 12.5px; line-height: 1.7; }
+.voice-log-who { flex: 0 0 46px; font-size: 10.5px; font-weight: 700; letter-spacing: 0.04em; color: var(--text-3); }
+.voice-log-row.arc .voice-log-who { color: #7ef3e8; }
+.voice-log-text { flex: 1; min-width: 0; color: var(--text-2); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
+.voice-log-row.you .voice-log-text { color: var(--text); }
+
+.voice-drawer { width: min(1080px, 95vw); }
+.voice-grid { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.voice-grid > .grid { display: grid; gap: 16px; }
+@media (max-width: 960px) {
+  .voice-grid { grid-template-columns: 1fr; }
+}

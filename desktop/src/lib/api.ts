@@ -232,6 +232,24 @@ export const api = {
   },
   voiceSpeak: (text: string, language = "") =>
     request<any>("/voice/speak", { method: "POST", body: JSON.stringify({ text, language }) }),
+  voiceAudio: async (text: string, voice = "", language = "", rate = 0): Promise<Blob> => {
+    const response = await fetch(`${API}/voice/speak`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text, voice, language, rate }),
+    });
+    if (!response.ok) {
+      let detail = `HTTP ${response.status}`;
+      try {
+        const body = await response.json();
+        if (body?.detail) detail = String(body.detail);
+      } catch {
+        /* not JSON */
+      }
+      throw new ApiError(response.status, detail, null);
+    }
+    return response.blob();
+  },
   voiceListen: (payload: Record<string, unknown> = {}) =>
     request<any>("/voice/listen", { method: "POST", body: JSON.stringify(payload) }),
   voiceStop: () => request<any>("/voice/stop", { method: "POST" }),

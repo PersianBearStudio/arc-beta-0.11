@@ -119,6 +119,27 @@ function deriveStage(
       detail: `${fa ? "تلاش" : "attempt"} ${status?.attempt ?? 2}${status?.detail ? ` · ${clip(status.detail, 80)}` : ""}`,
     };
   }
+  if (stage === "continuing") {
+    const outputLimit = String(status?.reason || "") === "output_limit";
+    return {
+      key: "continuing",
+      tone: "warn",
+      label: fa
+        ? outputLimit
+          ? "ادامه‌ی پاسخ پس از سقف توکن"
+          : "ادامه‌ی پاسخ"
+        : outputLimit
+          ? "Continuing after the output limit"
+          : "Continuing the response",
+      detail: fa
+        ? outputLimit
+          ? "پاسخ به سقف توکن خورد؛ مدل ادامه می‌دهد…"
+          : "مدل پاسخ قابل‌مشاهده‌ای نداد؛ دوباره ادامه می‌دهد…"
+        : outputLimit
+          ? "The answer hit the output token limit — continuing…"
+          : "The model produced no visible output — continuing…",
+    };
+  }
   if (running) {
     const title = clip(running.title || running.tool || "", 70);
     return {
@@ -226,14 +247,14 @@ function deriveJourney(
   const active = stage.key;
 
   const reachedModel =
-    ["waiting", "thinking", "writing", "tool_call", "fallback", "retrying"].includes(stageKey) ||
+    ["waiting", "thinking", "writing", "tool_call", "fallback", "retrying", "continuing"].includes(stageKey) ||
     hasReasoning ||
     steps.length > 0 ||
     streaming ||
     ["thinking", "writing", "tool", "tool_call"].includes(active);
 
   let thinkState: JourneyStep["state"] = "pending";
-  if (["thinking", "waiting", "tool_call"].includes(active)) thinkState = "active";
+  if (["thinking", "waiting", "tool_call", "continuing"].includes(active)) thinkState = "active";
   else if (["writing", "tool"].includes(active) || steps.length > 0 || streaming) thinkState = "done";
   else if (hasReasoning) thinkState = "active";
 

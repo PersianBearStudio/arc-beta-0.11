@@ -72,6 +72,7 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/", get(|| async { Redirect::to("/ui/") }))
         .nest_service("/ui", ServeDir::new(dist))
         .route("/ws", get(ws_handler))
+        .route("/ws/voice", get(voice_ws))
         .route("/api/health", get(health))
         .route("/api/status", get(status))
         .route("/api/doctor", get(doctor))
@@ -124,6 +125,8 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/api/cursor", get(cursor_status))
         .route("/api/voice/status", get(voice_status))
         .route("/api/voice/devices", get(voice_devices))
+        .route("/api/voice/transcribe", post(voice_transcribe))
+        .route("/api/voice/speak", post(voice_speak))
         .route("/api/reports/overview", get(reports_overview))
         .route("/api/reports/errors", get(empty_errors))
         .route("/api/reports/experience", get(empty_experience))
@@ -1103,12 +1106,69 @@ async fn cursor_status(State(state): State<Arc<AppState>>) -> Response {
     ok_json(json!({ "enabled": settings.cursor_enabled, "available": false, "color": settings.cursor_color }))
 }
 
-async fn voice_status() -> Response {
-    ok_json(json!({ "enabled": false, "state": "idle", "microphone": false, "stt": null, "tts": null, "wake_word": "arc", "barge_in": false }))
+async fn voice_status(State(state): State<Arc<AppState>>) -> Response {
+    ok_json(state.voice.status().await)
 }
 
 async fn voice_devices() -> Response {
     ok_json(json!({ "devices": [] }))
+}
+
+async fn voice_ws(ws: WebSocketUpgrade, State(state): State<Arc<AppState>>, Query(query): Params) -> Response {
+    let lang = query.get("lang").cloned().unwrap_or_else(|| "fa".to_string());
+    crate::voice::ws_upgrade(ws, state, lang).await
+}
+
+async fn voice_transcribe(State(state): State<Arc<AppState>>, mut multipart: Multipart) -> Response {
+    let mut wav: Option<Vec<u8>> = None;
+    let mut language: Option<String> = None;
+    while let Ok(Some(field)) = multipart.next_field().await {
+        let name = field.name().unwrap_or("").to_string();
+        if name == "language" || name == "lang" {
+            if let Ok(text) = field.text().await {
+                language = Some(text);
+            }
+            continue;
+        }
+        let Ok(bytes) = field.bytes().await else {
+            return err_json(StatusCode::BAD_REQUEST, "could not read the audio upload");
+        };
+        if bytes.len() > 32 * 1024 * 1024 {
+            return err_json(StatusCode::PAYLOAD_TOO_LARGE, "audio is larger than the 32 MB limit");
+        }
+        if wav.is_none() {
+            wav = Some(bytes.to_vec());
+        }
+    }
+    let Some(bytes) = wav else {
+        return err_json(StatusCode::BAD_REQUEST, "an audio file field is required");
+    };
+    match crate::voice::transcribe(&state, bytes, language.as_deref()).await {
+        Ok(result) => ok_json(result),
+        Err(error) => err_json(StatusCode::BAD_REQUEST, error),
+    }
+}
+
+async fn voice_speak(State(state): State<Arc<AppState>>, Json(body): Json<Value>) -> Response {
+    let text = body.get("text").and_then(|v| v.as_str()).unwrap_or("");
+    let voice = body.get("voice").and_then(|v| v.as_str());
+    let lang = body.get("language").or_else(|| body.get("lang")).and_then(|v| v.as_str());
+    let rate = body.get("rate").and_then(|v| v.as_i64()).map(|v| v as i32);
+    let format = body.get("format").and_then(|v| v.as_str());
+    match state.voice.speak(text, voice, lang, rate, format).await {
+        Ok(bytes) => {
+            let mut headers = axum::http::HeaderMap::new();
+            let content_type = if format.map(|f| matches!(f.to_lowercase().as_str(), "wav" | "pcm")).unwrap_or(false) {
+                "audio/wav"
+            } else {
+                "audio/mpeg"
+            };
+            headers.insert(header::CONTENT_TYPE, content_type.parse().unwrap());
+            headers.insert(header::CACHE_CONTROL, "private, max-age=86400".parse().unwrap());
+            (headers, bytes).into_response()
+        }
+        Err(error) => err_json(StatusCode::BAD_REQUEST, error),
+    }
 }
 
 async fn reports_overview(State(state): State<Arc<AppState>>) -> Response {
